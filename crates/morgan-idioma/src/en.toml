@@ -14,9 +14,13 @@
 "Caffeine" = "Caffeine"
 "Contraseña" = "Password"
 "olvidar" = "forget"
-"copiar la clave" = "copy the password"
+"compartir por QR" = "share by QR"
 "Clave copiada" = "Password copied"
 "No se pudo leer la clave" = "Couldn't read the password"
+"Abierta" = "Open"
+"Escaneá para conectar" = "Scan to connect"
+"Compartir Wi-Fi" = "Share Wi-Fi"
+"Copiar clave" = "Copy password"
 
 # centro/bt.rs
 "Emparejando…" = "Pairing…"

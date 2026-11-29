@@ -98,6 +98,9 @@ struct Inner {
     tarjetas: RefCell<Vec<Tarjeta>>,
     /// La Wi-Fi nueva que pide su clave.
     clave: RefCell<Option<Pedido>>,
+    /// La Wi-Fi guardada cuyo QR está desplegado, y el turno del último pedido en vuelo.
+    qr: RefCell<Option<QrAbierto>>,
+    qr_pedido: Cell<u64>,
     /// El dispositivo que se está emparejando, con lo que muestra su campo.
     emparejo: RefCell<Option<bt::Emparejo>>,
     confirmando: RefCell<Option<Confirmacion>>,
@@ -160,6 +163,18 @@ struct Pedido {
     fallos: u64,
 }
 
+struct QrAbierto {
+    ruta: zbus::zvariant::OwnedObjectPath,
+    generacion: u64,
+    datos: red::DatosQr,
+}
+
+/// Al portapapeles con `--sensitive`: el historial (cliphist) no la guarda.
+fn copiar_clave(osd: &Osd, clave: &str) {
+    comando::lanzar_con_entrada(&["wl-copy", "--sensitive"], clave.as_bytes());
+    osd.mostrar(&crate::osd::Aviso::estado("󰆏", "Wi-Fi", tr!("Clave copiada"), true, 2000));
+}
+
 /// El color del texto del tema, para los íconos simbólicos.
 fn color_texto(tema: &Tema) -> [f32; 4] {
     Paleta::desde_css(&tema.actual().0).on_surface
@@ -204,6 +219,8 @@ impl Centro {
             lista,
             tarjetas: RefCell::default(),
             clave: RefCell::default(),
+            qr: RefCell::default(),
+            qr_pedido: Cell::new(0),
             emparejo: RefCell::default(),
             confirmando: RefCell::default(),
             generaciones: Cell::new(0),
@@ -389,7 +406,8 @@ impl Centro {
         i.toasts.callar(false);
         // Una confirmación a medias no queda para la próxima apertura, ni una clave.
         self.llenar_sesion();
-        if i.clave.take().is_some() {
+        i.qr_pedido.set(i.qr_pedido.get() + 1);
+        if i.clave.take().is_some() | i.qr.take().is_some() {
             self.pintar_red();
         }
         self.cancelar_emparejo();
@@ -1271,14 +1289,19 @@ impl Centro {
             .filter(|p| p.ocupado)
             .map(|p| p.visible.clone());
         if e.wifi == Some(true) {
+            if i.qr
+                .borrow()
+                .as_ref()
+                .is_some_and(|q| !wifis.iter().any(|c| c.ruta == q.ruta))
+            {
+                i.qr.replace(None);
+            }
             for c in wifis {
                 if probando.as_ref().is_some_and(|v| v.nombre == c.nombre) {
                     continue;
                 }
                 let yo = self.clone();
                 let ruta = c.ruta.clone();
-                let yo2 = self.clone();
-                let ruta2 = c.ruta.clone();
                 let mut o = conexion(c);
                 o.derecha = Some(Deslizar {
                     glifo: "󰆴",
@@ -1289,12 +1312,45 @@ impl Centro {
                         yo.inner.red.olvidar(&ruta, move || yo2.pintar_red());
                     }),
                 });
-                o.izquierda = Some(Deslizar {
-                    glifo: "󰆏",
-                    texto: tr!("copiar la clave").into(),
-                    se_va: false,
-                    accion: a.tocar(p, move || yo2.copiar_clave(&ruta2)),
-                });
+                // Deslizar a la izquierda abre (o cierra) su QR.
+                if c.seguridad.is_some() {
+                    let yo3 = self.clone();
+                    let ruta3 = c.ruta.clone();
+                    o.izquierda = Some(Deslizar {
+                        glifo: "󰐲",
+                        texto: tr!("compartir por QR").into(),
+                        se_va: false,
+                        accion: a.tocar(p, move || yo3.alternar_qr(&ruta3)),
+                    });
+                }
+                if let Some(q) = i.qr.borrow().as_ref().filter(|q| q.ruta == c.ruta) {
+                    o.abierta = true;
+                    let subtitulo = format!(
+                        "{} · {}",
+                        morgan_idioma::t(q.datos.seguridad.etiqueta()),
+                        tr!("Escaneá para conectar")
+                    );
+                    let clave = q.datos.clave.as_ref().map(|cl| {
+                        let cl2 = cl.clone();
+                        let osd = i.osd.clone();
+                        let id = a.tocar(p, move || copiar_clave(&osd, cl2.as_str()));
+                        (cl.clone(), id)
+                    });
+                    let yo4 = self.clone();
+                    let cerrar = a.tocar(p, move || {
+                        yo4.inner.qr_pedido.set(yo4.inner.qr_pedido.get() + 1);
+                        if yo4.inner.qr.take().is_some() {
+                            yo4.pintar_red();
+                        }
+                    });
+                    o.qr = Some(vista::VistaQr {
+                        generacion: q.generacion,
+                        subtitulo,
+                        qr: q.datos.qr.clone(),
+                        clave,
+                        cerrar,
+                    });
+                }
                 ops.push(o);
             }
         }
@@ -1329,30 +1385,50 @@ impl Centro {
         self.mandar(Orden::Lista(ListaId::Red, Contenido::Opciones(ops)));
     }
 
-    /// Al portapapeles con `--sensitive`: el historial (cliphist) no la guarda.
-    fn copiar_clave(&self, ruta: &zbus::zvariant::OwnedObjectPath) {
-        let osd = self.inner.osd.clone();
-        self.inner.red.clave(ruta, move |clave| {
-            let aviso = match clave {
-                Some(c) => {
-                    comando::lanzar_con_entrada(&["wl-copy", "--sensitive"], c.as_bytes());
-                    crate::osd::Aviso::estado("󰆏", "Wi-Fi", tr!("Clave copiada"), true, 2000)
+    fn alternar_qr(&self, ruta: &zbus::zvariant::OwnedObjectPath) {
+        let i = &self.inner;
+        let turno = i.qr_pedido.get() + 1;
+        i.qr_pedido.set(turno);
+        if i.qr.borrow().as_ref().is_some_and(|q| &q.ruta == ruta) {
+            i.qr.replace(None);
+            self.pintar_red();
+            return;
+        }
+        i.clave.replace(None);
+        let ruta2 = ruta.clone();
+        let yo = self.clone();
+        i.red.datos_qr(ruta, move |datos| {
+            if !yo.abierto() || yo.inner.qr_pedido.get() != turno {
+                return;
+            }
+            match datos {
+                Some(d) => {
+                    let generacion = yo.generacion();
+                    yo.inner.qr.replace(Some(QrAbierto {
+                        ruta: ruta2,
+                        generacion,
+                        datos: d,
+                    }));
+                    yo.pintar_red();
                 }
-                None => crate::osd::Aviso::estado(
-                    "󰆏",
-                    "Wi-Fi",
-                    tr!("No se pudo leer la clave"),
-                    false,
-                    2000,
-                ),
-            };
-            osd.mostrar(&aviso);
+                None => {
+                    yo.inner.osd.mostrar(&crate::osd::Aviso::estado(
+                        "󰐲",
+                        "Wi-Fi",
+                        tr!("No se pudo leer la clave"),
+                        false,
+                        2000,
+                    ));
+                }
+            }
         });
     }
 
     /// Una abierta conecta al click; una con clave abre el campo debajo (o lo cierra).
     fn elegir_wifi(&self, v: &Visible) {
         let i = &self.inner;
+        i.qr_pedido.set(i.qr_pedido.get() + 1);
+        i.qr.replace(None);
         if !v.seguridad.pide_clave() {
             i.clave.replace(None);
             i.red.conectar_nueva(v, None, |_| {});

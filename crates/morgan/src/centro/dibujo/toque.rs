@@ -181,6 +181,13 @@ impl Ui {
         }
     }
 
+    fn qr_activo(&self) -> Option<&crate::centro::vista::VistaQr> {
+        match self.datos.listas.get(&ListaId::Red)? {
+            Contenido::Opciones(v) => v.iter().find_map(|o| o.qr.as_ref()),
+            Contenido::Cuotas(_) => None,
+        }
+    }
+
     pub fn mover_puntero(&mut self, x: f64, y: f64, t: u32) -> Vec<Pedido> {
         let mut pedidos = Vec::new();
         self.puntero = Some((x, y));
@@ -307,6 +314,15 @@ impl Ui {
             Objetivo::Opcion(l, i) => {
                 if let Some(op) = self.opcion(l, i).filter(|o| o.habilitada) {
                     pedidos.push(Pedido::Gtk(Evento::Tocar(op.accion)));
+                }
+            }
+            Objetivo::VerQr => {
+                self.ver_qr.1 = !self.ver_qr.1;
+            }
+            Objetivo::CopiarQr => {
+                if let Some(id) = self.qr_activo().and_then(|q| q.clave.as_ref().map(|(_, id)| *id))
+                {
+                    pedidos.push(Pedido::Gtk(Evento::Tocar(id)));
                 }
             }
             Objetivo::BotonCampo(l) => {
@@ -662,7 +678,15 @@ impl Ui {
             return pedidos;
         }
         match k {
-            Keysym::Escape => pedidos.push(Pedido::Cerrar),
+            Keysym::Escape => {
+                if self.abierta == Some(ListaId::Red)
+                    && let Some(q) = self.qr_activo()
+                {
+                    pedidos.push(Pedido::Gtk(Evento::Tocar(q.cerrar)));
+                } else {
+                    pedidos.push(Pedido::Cerrar);
+                }
+            }
             Keysym::Tab => self.recorrer(!shift),
             Keysym::ISO_Left_Tab => self.recorrer(false),
             Keysym::Down => self.recorrer(true),

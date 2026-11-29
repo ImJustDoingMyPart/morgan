@@ -71,6 +71,8 @@ pub struct Conexion {
     pub nombre: String,
     pub tipo: Tipo,
     pub activa: Option<OwnedObjectPath>,
+    /// En una Wi-Fi que se puede compartir por QR (sin 802.1X ni WEP).
+    pub seguridad: Option<Seguridad>,
 }
 
 /// Sin `Empresa` ni WEP: 802.1X pide más que una clave y WEP ya no se usa.
@@ -113,6 +115,132 @@ impl Seguridad {
             Seguridad::Sae => Some("sae"),
         }
     }
+
+    fn de_ajustes(ajustes: &HashMap<String, HashMap<String, OwnedValue>>) -> Option<Seguridad> {
+        let Some(sec) = ajustes.get("802-11-wireless-security") else {
+            return Some(Seguridad::Abierta);
+        };
+        let km = sec
+            .get("key-mgmt")
+            .and_then(|v| <&str>::try_from(&**v).ok())?;
+        match km {
+            "wpa-psk" => Some(Seguridad::Psk),
+            "sae" => Some(Seguridad::Sae),
+            "owe" => Some(Seguridad::Owe),
+            _ => None,
+        }
+    }
+
+    pub fn etiqueta(self) -> &'static str {
+        match self {
+            Seguridad::Abierta | Seguridad::Owe => tr_const!("Abierta"),
+            Seguridad::Psk => "WPA2",
+            Seguridad::Sae => "WPA3",
+        }
+    }
+}
+
+struct TextoSecreto(String);
+
+impl Drop for TextoSecreto {
+    fn drop(&mut self) {
+        crate::polkit::secreto::pisar_texto(&mut self.0);
+    }
+}
+
+/// Clave compartida entre hilos sin copiarla ni imprimirla; se pisa con ceros al soltarse la
+/// última referencia.
+#[derive(Clone)]
+pub struct ClaveQr(std::sync::Arc<TextoSecreto>);
+
+impl ClaveQr {
+    pub fn new(texto: String) -> Self {
+        ClaveQr(std::sync::Arc::new(TextoSecreto(texto)))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+impl PartialEq for ClaveQr {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0.0 == other.0.0
+    }
+}
+
+impl Eq for ClaveQr {}
+
+impl std::fmt::Debug for ClaveQr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClaveQr(…)")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatrizQr {
+    pub lado: usize,
+    pub modulos: Vec<bool>,
+}
+
+impl MatrizQr {
+    pub fn generar(texto: &str) -> Option<Self> {
+        let qr = qrcode::QrCode::new(texto.as_bytes()).ok()?;
+        let lado = qr.width();
+        let modulos = qr
+            .into_colors()
+            .into_iter()
+            .map(|c| c != qrcode::Color::Light)
+            .collect();
+        Some(MatrizQr { lado, modulos })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DatosQr {
+    pub seguridad: Seguridad,
+    pub clave: Option<ClaveQr>,
+    pub qr: MatrizQr,
+}
+
+fn escapar_qr(out: &mut String, s: &str) {
+    for c in s.chars() {
+        if matches!(c, '\\' | ';' | ',' | '"' | ':') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+}
+
+/// Formato estándar `WIFI:…;;` (ZXing / Android / iOS). `T:WPA` vale tanto para WPA2 como para
+/// WPA3-SAE en ambos sistemas (iOS rechaza `T:SAE` en versiones viejas y negocia SAE igual).
+pub fn texto_qr_wifi(
+    ssid: &str,
+    seguridad: Seguridad,
+    clave: Option<&str>,
+    oculta: bool,
+) -> String {
+    let mut out = String::with_capacity(32 + ssid.len() + clave.map_or(0, str::len));
+    let tipo = if seguridad.pide_clave() {
+        "WPA"
+    } else {
+        "nopass"
+    };
+    out.push_str("WIFI:T:"); // no-tr
+    out.push_str(tipo);
+    out.push_str(";S:"); // no-tr
+    escapar_qr(&mut out, ssid);
+    out.push(';');
+    if let Some(c) = clave.filter(|_| seguridad.pide_clave()) {
+        out.push_str("P:"); // no-tr
+        escapar_qr(&mut out, c);
+        out.push(';');
+    }
+    if oculta {
+        out.push_str("H:true;"); // no-tr
+    }
+    out.push(';');
+    out
 }
 
 /// Una antena tal como la lista NetworkManager.
@@ -356,28 +484,65 @@ impl Red {
         });
     }
 
-    /// La clave guardada de una Wi-Fi. NetworkManager la da solo si polkit deja (en una
-    /// sesión local activa, sí; si no, la pide).
-    pub fn clave(&self, ruta: &OwnedObjectPath, listo: impl FnOnce(Option<String>) + 'static) {
+    /// Arma el QR de una Wi-Fi guardada leyendo su SSID real, si es oculta y (si lleva clave)
+    /// su `psk` por `GetSecrets`. El payload temporal se pisa antes de volver.
+    pub fn datos_qr(&self, ruta: &OwnedObjectPath, listo: impl FnOnce(Option<DatosQr>) + 'static) {
         let ruta = ruta.clone();
         glib::MainContext::default().spawn_local(async move {
             let r = async {
-                let s: HashMap<String, HashMap<String, OwnedValue>> = sistema::proxy(
+                let p = sistema::proxy(
                     NM,
                     ruta,
                     "org.freedesktop.NetworkManager.Settings.Connection",
                 )
-                .await?
-                .call("GetSecrets", &("802-11-wireless-security",))
                 .await?;
-                Ok::<_, zbus::Error>(
-                    s.get("802-11-wireless-security")
-                        .and_then(|w| w.get("psk"))
-                        .and_then(|v| <&str>::try_from(&**v).ok().map(str::to_owned)),
-                )
+                let ajustes: HashMap<String, HashMap<String, OwnedValue>> =
+                    p.call("GetSettings", &()).await?;
+                let Some(seguridad) = Seguridad::de_ajustes(&ajustes) else {
+                    return Ok::<_, zbus::Error>(None);
+                };
+                let Some(w) = ajustes.get("802-11-wireless") else {
+                    return Ok(None);
+                };
+                let Some(ssid_bytes) = w
+                    .get("ssid")
+                    .and_then(|v| Vec::<u8>::try_from(v.try_clone().ok()?).ok())
+                    .filter(|b| !b.is_empty())
+                else {
+                    return Ok(None);
+                };
+                let ssid = String::from_utf8_lossy(&ssid_bytes);
+                let oculta = w
+                    .get("hidden")
+                    .and_then(|v| bool::try_from(&**v).ok())
+                    .unwrap_or(false);
+                let clave = if seguridad.pide_clave() {
+                    let s: HashMap<String, HashMap<String, OwnedValue>> =
+                        p.call("GetSecrets", &("802-11-wireless-security",)).await?;
+                    let Some(psk) = s
+                        .get("802-11-wireless-security")
+                        .and_then(|sec| sec.get("psk"))
+                        .and_then(|v| <&str>::try_from(&**v).ok().map(str::to_owned))
+                        .filter(|c| !c.is_empty())
+                    else {
+                        return Ok(None);
+                    };
+                    Some(ClaveQr::new(psk))
+                } else {
+                    None
+                };
+                let mut payload =
+                    texto_qr_wifi(&ssid, seguridad, clave.as_ref().map(ClaveQr::as_str), oculta);
+                let qr = MatrizQr::generar(&payload);
+                crate::polkit::secreto::pisar_texto(&mut payload);
+                Ok(qr.map(|qr| DatosQr {
+                    seguridad,
+                    clave,
+                    qr,
+                }))
             };
             listo(r.await.unwrap_or_else(|e| {
-                eprintln!("morgan: red: clave: {e}");
+                eprintln!("morgan: red: qr: {e}");
                 None
             }));
         });
@@ -639,11 +804,21 @@ async fn leer() -> zbus::Result<Estado> {
         else {
             continue;
         };
+        let seguridad = (tipo == Tipo::Wifi)
+            .then(|| {
+                s.get("802-11-wireless")?
+                    .get("ssid")
+                    .and_then(|v| Vec::<u8>::try_from(v.try_clone().ok()?).ok())
+                    .filter(|b| !b.is_empty())?;
+                Seguridad::de_ajustes(&s)
+            })
+            .flatten();
         conexiones.push(Conexion {
             activa: activas.get(&ruta).cloned(),
             ruta,
             nombre,
             tipo,
+            seguridad,
         });
     }
     ordenar(&mut conexiones);
@@ -707,6 +882,7 @@ mod tests {
             nombre: nombre.into(),
             tipo,
             activa: None,
+            seguridad: None,
         }
     }
 
@@ -785,5 +961,28 @@ mod tests {
         assert_eq!(Tipo::de("wireguard"), Some(Tipo::Vpn));
         assert_eq!(Tipo::de("loopback"), None);
         assert_eq!(Tipo::de("bridge"), None);
+    }
+
+    #[test]
+    fn qr_wifi_formato_escapes_y_secreto() {
+        assert_eq!(
+            texto_qr_wifi("Fibertel_Casa", Seguridad::Psk, Some("clave1234"), false),
+            "WIFI:T:WPA;S:Fibertel_Casa;P:clave1234;;"
+        );
+        assert_eq!(
+            texto_qr_wifi("Red;Con:Raros\\,Y\"Comillas", Seguridad::Sae, Some("a;b:c\\d"), true),
+            "WIFI:T:WPA;S:Red\\;Con\\:Raros\\\\\\,Y\\\"Comillas;P:a\\;b\\:c\\\\d;H:true;;"
+        );
+        assert_eq!(
+            texto_qr_wifi("Plaza", Seguridad::Abierta, Some("ignorada"), false),
+            "WIFI:T:nopass;S:Plaza;;"
+        );
+        let m = MatrizQr::generar("WIFI:T:WPA;S:Casa;P:morgan-2026;;").expect("qr");
+        assert!(m.lado >= 21 && m.modulos.len() == m.lado * m.lado);
+        assert!(m.modulos.iter().any(|x| *x) && m.modulos.iter().any(|x| !*x));
+
+        let cl = ClaveQr::new("supersecreta".into());
+        assert_eq!(cl.as_str(), "supersecreta");
+        assert_eq!(format!("{cl:?}"), "ClaveQr(…)");
     }
 }

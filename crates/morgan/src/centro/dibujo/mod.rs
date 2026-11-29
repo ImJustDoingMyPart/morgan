@@ -61,6 +61,9 @@ pub const ENCABEZADO: Duration = Duration::from_millis(250);
 pub enum Objetivo {
     Tarjeta(usize),
     Opcion(ListaId, usize),
+    /// El ojo y el botón de copiar dentro de la tarjeta QR de Wi-Fi.
+    VerQr,
+    CopiarQr,
     /// El botón del campo de una lista (el ojo o el tilde).
     BotonCampo(ListaId),
     /// Donde se escribe.
@@ -103,9 +106,10 @@ fn tiempos(o: Objetivo) -> (Duration, f64, Duration) {
     let ms = Duration::from_millis;
     match o {
         Objetivo::Tarjeta(_) => (ms(150), 0.97, ms(100)),
-        Objetivo::Opcion(..) | Objetivo::AccionAviso(..) | Objetivo::Fila(_) => {
-            (ms(100), 0.97, ms(100))
-        }
+        Objetivo::Opcion(..)
+        | Objetivo::CopiarQr
+        | Objetivo::AccionAviso(..)
+        | Objetivo::Fila(_) => (ms(100), 0.97, ms(100)),
         Objetivo::Indice(_) => (Duration::ZERO, 1.0, Duration::ZERO),
         Objetivo::Ajuste(_) => (ms(150), 0.97, ms(100)),
         Objetivo::OpcionAjuste(_) => (ms(100), 1.0, ms(100)),
@@ -295,6 +299,11 @@ pub struct Ui {
     /// Las notificaciones con sus acciones a la vista.
     pub con_acciones: HashSet<u32>,
     pub revelados_acciones: HashMap<u32, Revelado>,
+    /// La tarjeta QR de una Wi-Fi guardada (nombre, vista, si sigue abierta) y su despliegue.
+    pub qr_abierto: Option<(String, super::vista::VistaQr, bool)>,
+    pub revelado_qr: Revelado,
+    /// `(generacion, visible)` de la clave dentro del QR abierto.
+    pub ver_qr: (u64, bool),
     /// Lo escrito en el campo de cada lista.
     pub campos: HashMap<ListaId, Entrada>,
     /// El último fallo visto de cada campo y cuándo llegó (tiembla y se tiñe desde ahí), y
@@ -352,6 +361,9 @@ impl Ui {
             encabezados: HashMap::new(),
             con_acciones: HashSet::new(),
             revelados_acciones: HashMap::new(),
+            qr_abierto: None,
+            revelado_qr: Revelado::new(false),
+            ver_qr: (0, false),
             campos: HashMap::new(),
             fallos: HashMap::new(),
             latidos: HashMap::new(),
@@ -446,6 +458,7 @@ impl Ui {
             || self.revelados_cuotas.values().any(|r| r.anda(ahora))
             || self.encabezados.values().any(|r| r.anda(ahora))
             || self.revelados_acciones.values().any(|r| r.anda(ahora))
+            || self.revelado_qr.anda(ahora)
             || self.deslices.values().any(|d| d.anda(ahora))
             || self.ecualizador.0.anda(ahora)
             || self.limpiando.is_some()
@@ -476,6 +489,9 @@ impl Ui {
         self.revelados_cuotas.clear();
         self.con_acciones.clear();
         self.revelados_acciones.clear();
+        self.qr_abierto = None;
+        self.revelado_qr = Revelado::new(false);
+        self.ver_qr = (0, false);
         self.foco = None;
         self.foco_visible = false;
         self.encima = None;

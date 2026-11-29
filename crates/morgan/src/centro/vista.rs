@@ -65,11 +65,12 @@ pub struct Opcion {
     pub accion: Id,
     pub derecha: Option<Deslizar>,
     pub izquierda: Option<Deslizar>,
-    /// Resaltada: tiene abajo su campo (una clave, un emparejamiento).
+    /// Resaltada: tiene abajo su campo (una clave, un emparejamiento) o su QR.
     pub abierta: bool,
     /// Se ve atenuada y no responde (el «Sí» de una confirmación, al principio).
     pub habilitada: bool,
     pub campo: Option<Campo>,
+    pub qr: Option<VistaQr>,
 }
 
 impl Opcion {
@@ -89,8 +90,21 @@ impl Opcion {
             abierta: false,
             habilitada: true,
             campo: None,
+            qr: None,
         }
     }
+}
+
+/// La tarjeta desplegable para compartir una Wi-Fi guardada por código QR.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VistaQr {
+    /// Sube al cambiar de red: vuelve a ocultar la clave.
+    pub generacion: u64,
+    pub subtitulo: String,
+    pub qr: crate::red::MatrizQr,
+    /// La clave y su acción de copiar, en las redes cerradas.
+    pub clave: Option<(crate::red::ClaveQr, Id)>,
+    pub cerrar: Id,
 }
 
 /// El botón a la derecha de un campo.

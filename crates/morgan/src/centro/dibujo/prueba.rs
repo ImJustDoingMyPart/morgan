@@ -201,6 +201,94 @@ fn captura_sin_compositor() {
     ui.foco_visible = true;
     assert_eq!(ui.foco, Some(Objetivo::BotonCampo(ListaId::Bluetooth)));
     capturar(&mut ui, "codigo.ppm");
+
+    // El QR desplegado debajo de una Wi-Fi guardada (clave oculta y clave visible).
+    let mut ui = nuevo();
+    let payload = crate::red::texto_qr_wifi(
+        "Fibertel_Casa_5G",
+        crate::red::Seguridad::Psk,
+        Some("morgan-hypr-2026"),
+        false,
+    );
+    let mut casa = Opcion::new("󰤨", "Fibertel_Casa_5G", Some(true), 8);
+    casa.abierta = true;
+    casa.qr = Some(crate::centro::vista::VistaQr {
+        generacion: 1,
+        subtitulo: "WPA2 · Escaneá para conectar".into(),
+        qr: crate::red::MatrizQr::generar(&payload).expect("qr"),
+        clave: Some((crate::red::ClaveQr::new("morgan-hypr-2026".into()), 31)),
+        cerrar: 32,
+    });
+    let otra = Opcion::new("󰤨", "Oficina_Invitados", Some(false), 33);
+    ui.datos.listas.insert(
+        ListaId::Red,
+        Contenido::Opciones(vec![
+            Opcion::new("󰤨", "Wi-Fi", Some(true), 7),
+            casa,
+            otra,
+            Opcion::new("󰤢", "Personal_Vecino", None, 9),
+        ]),
+    );
+    ui.desplegar(Some(ListaId::Red), Instant::now());
+    capturar(&mut ui, "qr-wifi.ppm");
+    ui.ver_qr = (1, true);
+    capturar(&mut ui, "qr-wifi-clave.ppm");
+}
+
+#[test]
+fn qr_wifi_deja_el_click_de_la_fila_y_responde_a_ojo_copiar_y_escape() {
+    use super::toque::{IZQUIERDO, Pedido};
+    use crate::centro::vista::{Evento, VistaQr};
+    use smithay_client_toolkit::seat::keyboard::Keysym;
+
+    let mut ui = nuevo();
+    ui.tam = (2560, 1440);
+    let payload = crate::red::texto_qr_wifi("Casa", crate::red::Seguridad::Psk, Some("secreto123"), false);
+    let mut casa = Opcion::new("󰤨", "Casa", Some(true), 100);
+    casa.abierta = true;
+    casa.qr = Some(VistaQr {
+        generacion: 1,
+        subtitulo: "WPA2 · Escaneá para conectar".into(),
+        qr: crate::red::MatrizQr::generar(&payload).unwrap(),
+        clave: Some((crate::red::ClaveQr::new("secreto123".into()), 201)),
+        cerrar: 202,
+    });
+    ui.datos
+        .listas
+        .insert(ListaId::Red, Contenido::Opciones(vec![casa]));
+    let t0 = Instant::now();
+    ui.desplegar(Some(ListaId::Red), t0);
+    ui.armar(1.0, t0);
+    ui.armar(1.0, t0 + Duration::from_secs(1));
+
+    let v = ui.ventana();
+    let click = |ui: &mut Ui, obj: Objetivo| {
+        let r = ui.hoja.caja(obj).expect("caja presente");
+        let (sx, sy) = (v.x0 + r.center().x, v.y0 + r.center().y - ui.scroll);
+        ui.apretar(sx, sy, IZQUIERDO, 10);
+        ui.soltar(sx, sy, IZQUIERDO)
+    };
+
+    // Con el QR abierto, tocar la fila sigue conectando o desconectando (100).
+    let r_fila = ui.hoja.caja(Objetivo::Opcion(ListaId::Red, 0)).unwrap();
+    let (fx, fy) = (v.x0 + r_fila.x0 + 40.0, v.y0 + r_fila.center().y);
+    ui.apretar(fx, fy, IZQUIERDO, 20);
+    let p = ui.soltar(fx, fy, IZQUIERDO);
+    assert!(matches!(p.as_slice(), [Pedido::Gtk(Evento::Tocar(100))]));
+
+    // Ojo alterna `ver_qr`, y Copiar manda 201.
+    assert!(!ui.ver_qr.1);
+    let p = click(&mut ui, Objetivo::VerQr);
+    assert!(p.is_empty() && ui.ver_qr.1);
+    let p = click(&mut ui, Objetivo::CopiarQr);
+    assert!(matches!(p.as_slice(), [Pedido::Gtk(Evento::Tocar(201))]));
+
+    // Escape con el QR abierto pliega el QR (202) en vez de cerrar el centro.
+    let p = ui.tecla(Keysym::Escape, None, false, false);
+    assert!(matches!(p.as_slice(), [Pedido::Gtk(Evento::Tocar(202))]));
+
+    ui.cerrar();
+    assert!(ui.qr_abierto.is_none() && !ui.ver_qr.1);
 }
 
 /// La lista de Red con el campo de «Vecino»: `fallo` y `ocupado` como lleguen.
@@ -439,5 +527,41 @@ fn captura_del_permiso() {
             }
         }
         std::fs::write(std::path::Path::new(&dir).join(nombre), ppm).expect("escribir");
+    }
+}
+
+/// Una regla para todos los temas: el QR se lee (módulos oscuros sobre placa clara, 4,5:1) en los curados y en
+/// un Material claro; en los oscuros la placa queda igual al cuadrito encendido.
+#[test]
+fn colores_qr_legibles_en_todos_los_temas() {
+    use morgan_motor::color::{Paleta, contraste, luminancia};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/share/morgan/themes");
+    let mut paletas = Vec::new();
+    for e in std::fs::read_dir(&dir).expect("temas") {
+        let ruta = e.expect("tema").path().join("palette.toml");
+        let roles = morgan_temas::paleta::roles_curado(&std::fs::read_to_string(&ruta).expect("palette.toml"))
+            .expect("roles");
+        let css: String = roles.iter().map(|(k, v)| format!("@define-color {k} {v};\n")).collect();
+        paletas.push((ruta.display().to_string(), Paleta::desde_css(&css)));
+    }
+    assert!(paletas.len() >= 9);
+    // Un Material claro de ejemplo (fondo crema, acentos oscuros).
+    paletas.push((
+        "material claro".into(),
+        Paleta::desde_css(
+            "@define-color primary #6d5e0f;\n@define-color tertiary #4a6547;\n\
+             @define-color on_surface #1f1b13;\n@define-color on_surface_variant #4b4739;\n\
+             @define-color surface #fff8f2;\n@define-color surface_container #f4ede1;\n\
+             @define-color surface_container_low #faf3e7;\n",
+        ),
+    ));
+    for (nombre, p) in &paletas {
+        let (a, b, tinta) = super::armar::colores_qr(p);
+        assert!(contraste(&a, &tinta) >= 4.5 && contraste(&b, &tinta) >= 4.5, "{nombre}");
+        // Oscuro sobre claro: varios lectores no leen un QR invertido.
+        assert!(luminancia(&tinta) < luminancia(&a).min(luminancia(&b)), "{nombre}: invertido");
+        if luminancia(&p.surface) < luminancia(&p.on_surface) && !nombre.contains("claro") {
+            assert_eq!((a, b), (p.primary, p.tertiary), "{nombre}: la placa cambió");
+        }
     }
 }

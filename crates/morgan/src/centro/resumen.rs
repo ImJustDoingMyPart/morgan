@@ -145,6 +145,7 @@ mod tests {
             nombre: nombre.into(),
             tipo,
             activa: activa.then(|| ruta("/a")),
+            seguridad: None,
         }
     }
 

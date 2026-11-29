@@ -18,6 +18,25 @@ pub fn pincel(c: &Color) -> vello::peniko::Color {
     vello::peniko::Color::new(*c)
 }
 
+/// Luminancia relativa sRGB (WCAG 2.1), de 0 (negro) a 1 (blanco).
+pub fn luminancia(c: &Color) -> f32 {
+    let lin = |v: f32| {
+        let x = v.clamp(0.0, 1.0);
+        if x <= 0.04045 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+/// Relación de contraste WCAG entre dos colores (>= 1).
+pub fn contraste(a: &Color, b: &Color) -> f32 {
+    let (la, lb) = (luminancia(a), luminancia(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Paleta {
     pub primary: Color,
@@ -78,5 +97,13 @@ mod tests {
         assert_eq!(p.error, [0.0, 1.0, 0.0, 1.0]);
         assert_eq!(p.tertiary, hex("#d6bee5").unwrap());
         assert_eq!(hex("rgba(0,0,0,1)"), None);
+    }
+
+    #[test]
+    fn luminancia_y_contraste_wcag() {
+        let negro = [0.0, 0.0, 0.0, 1.0];
+        assert!((luminancia(&negro) - 0.0).abs() < 1e-6);
+        assert!((luminancia(&BLANCO) - 1.0).abs() < 1e-6);
+        assert!((contraste(&BLANCO, &negro) - 21.0).abs() < 0.05);
     }
 }

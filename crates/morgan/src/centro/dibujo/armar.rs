@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use morgan_motor::color::{Color, con_alfa, mezclar};
+use morgan_motor::color::{Color, Paleta, con_alfa, contraste, luminancia, mezclar};
 use morgan_motor::curva::Revelado;
 use morgan_motor::parley::Layout;
 use morgan_motor::texto;
@@ -13,12 +13,15 @@ use super::trazo::{Degrade, Trazo};
 use super::{ANCHO, ENTRE, Hoja, Objetivo, RADIO, Ui};
 use crate::centro::marquesina;
 use crate::centro::vista::{
-    BotonCampo, BotonRepro, Contenido, Cuota, ListaId, Nivel, Opcion, Toque,
+    BotonCampo, BotonRepro, Contenido, Cuota, ListaId, Nivel, Opcion, Toque, VistaQr,
 };
 
 /// La tarjeta: 8 de relleno, el cuadrito de 36 y 10 hasta el texto.
 const RELLENO: f64 = 8.0;
 pub const CUADRO: f64 = 36.0;
+/// El QR de una Wi-Fi guardada, el cuadrito encendido en grande: un QR de 29 módulos (el de una
+/// clave común) con su margen sale de 3 px por módulo.
+const QR_LADO: f64 = 132.0;
 const AL_TEXTO: f64 = 10.0;
 /// Las opciones de una lista: la columna del glifo (32 más 4) y 10 hasta el texto.
 const COLUMNA_GLIFO: f64 = 32.0;
@@ -36,6 +39,60 @@ const ICONO_REPRO: f64 = 16.0;
 /// Lo apagado del reproductor (mezclar o repetir sin poner), y un botón deshabilitado (el
 /// `-gtk-icon-filter: opacity(0.5)` del tema; el color sigue siendo el de la hoja).
 const APAGADO: f32 = 0.5;
+
+/// Los colores del QR, con una sola regla para cualquier tema: la placa es el degradé de los
+/// íconos encendidos (`primary → tertiary`) y los módulos, el rol más oscuro de la paleta. Si un
+/// extremo de la placa no llega a 4,5:1 contra los módulos, se aclara hacia el rol más claro lo
+/// justo para llegar; en los temas oscuros no hace falta y la placa queda igual a un ícono.
+pub(super) fn colores_qr(p: &Paleta) -> (Color, Color, Color) {
+    let roles = [
+        p.surface,
+        p.surface_container_low,
+        p.surface_container,
+        p.on_surface,
+        p.on_surface_variant,
+        p.primary,
+        p.tertiary,
+    ];
+    let por_luz = |x: &&Color, y: &&Color| luminancia(x).total_cmp(&luminancia(y));
+    let tinta = *roles.iter().min_by(por_luz).expect("roles");
+    let claro = *roles.iter().max_by(por_luz).expect("roles");
+    let aclarar = |c: &Color| {
+        (0..=20)
+            .map(|k| mezclar(c, &claro, k as f32 / 20.0))
+            .find(|m| contraste(m, &tinta) >= 4.5)
+            .unwrap_or(claro)
+    };
+    (aclarar(&p.primary), aclarar(&p.tertiary), tinta)
+}
+
+/// El cuadrito encendido: la sombra `tertiary` y el degradé diagonal de `a` a `b`. Lo usan los
+/// íconos de las tarjetas puestas (`primary → tertiary`) y la placa del QR (`colores_qr`).
+fn cuadrito_encendido(h: &mut Hoja, r: Rect, p: &Paleta, a: Color, b: Color) {
+    h.trazos.push(Trazo::Sombra {
+        r,
+        radio: RADIO,
+        color: con_alfa(&p.tertiary, 0.3),
+        spread: 0.0,
+        blur: 6.0,
+    });
+    h.trazos.push(Trazo::Degrade {
+        r,
+        radio: RADIO,
+        a,
+        b,
+        forma: Degrade::Diagonal,
+    });
+}
+
+/// Una caja de campo (`cc-campo`) ya medida: el glifo en la columna de las opciones, el botón
+/// de la derecha en la de los tildes y el texto entre los dos.
+struct MarcoCampo {
+    caja: Rect,
+    col: Rect,
+    texto: Rect,
+    boton: Option<Rect>,
+}
 
 fn op(c: &Color, a: f32) -> Color {
     con_alfa(c, c[3] * a)
@@ -139,20 +196,7 @@ impl Ui {
                 let cuadro = Rect::new(x + RELLENO, cy, x + RELLENO + CUADRO, cy + CUADRO);
                 let p = self.paleta;
                 if t.encendida {
-                    h.trazos.push(Trazo::Sombra {
-                        r: cuadro,
-                        radio: RADIO,
-                        color: con_alfa(&p.tertiary, 0.3),
-                        spread: 0.0,
-                        blur: 6.0,
-                    });
-                    h.trazos.push(Trazo::Degrade {
-                        r: cuadro,
-                        radio: RADIO,
-                        a: p.primary,
-                        b: p.tertiary,
-                        forma: Degrade::Diagonal,
-                    });
+                    cuadrito_encendido(h, cuadro, &p, p.primary, p.tertiary);
                 } else {
                     h.trazos.push(Trazo::Caja {
                         r: cuadro,
@@ -262,6 +306,9 @@ impl Ui {
         lado: f64,
         ahora: Instant,
     ) -> f64 {
+        if l == ListaId::Red {
+            self.sincronizar_qr(ops, ahora);
+        }
         let top = ENTRE;
         let mut y = top + 4.0;
         let inicio = h.trazos.len();
@@ -269,6 +316,25 @@ impl Ui {
             y = self.armar_opcion(h, l, i, o, lado, ancho - lado * 2.0, y, ahora);
             if let Some(c) = &o.campo {
                 y = self.armar_campo(h, l, c, lado, ancho - lado * 2.0, y, ahora);
+            }
+            if l == ListaId::Red
+                && let Some(qr) = self
+                    .qr_abierto
+                    .as_ref()
+                    .filter(|(n, _, _)| n == &o.texto)
+                    .map(|(_, q, _)| q.clone())
+            {
+                let f = self.revelado_qr.valor(ahora);
+                let mut sub = Hoja::default();
+                let alto = self.armar_qr(&mut sub, &qr, lado, ancho - lado * 2.0, ahora);
+                let v = visto(alto, f);
+                h.incrustar(
+                    sub,
+                    0.0,
+                    y + v - alto,
+                    Rect::new(0.0, y, ancho, y + v),
+                );
+                y += v;
             }
         }
         y += 4.0;
@@ -281,6 +347,31 @@ impl Ui {
             },
         );
         y
+    }
+
+    fn sincronizar_qr(&mut self, ops: &[Opcion], ahora: Instant) {
+        let dura = crate::animaciones::dur(super::DESPLIEGUE);
+        if let Some((nombre, q)) = ops.iter().find_map(|o| o.qr.as_ref().map(|q| (&o.texto, q))) {
+            if self.ver_qr.0 != q.generacion {
+                self.ver_qr = (q.generacion, false);
+            }
+            let ya_abierta = self
+                .qr_abierto
+                .as_ref()
+                .is_some_and(|(n, _, ab)| n == nombre && *ab);
+            self.qr_abierto = Some((nombre.clone(), q.clone(), true));
+            if !ya_abierta {
+                self.revelado_qr.ir(true, dura, ahora);
+            }
+        } else if let Some((_, _, ab)) = &mut self.qr_abierto {
+            if *ab {
+                *ab = false;
+                self.revelado_qr.ir(false, dura, ahora);
+            }
+            if self.revelado_qr.valor(ahora) <= 0.0 {
+                self.qr_abierto = None;
+            }
+        }
     }
 
     /// Una opción (`cc-opcion`): 6 arriba y abajo, `lado` a los costados; glifo, texto y el
@@ -1014,6 +1105,28 @@ impl Ui {
 
     /// El campo debajo de una opción (`cc-clave`, 2 arriba y abajo): la caja del launcher
     /// con el glifo, lo escrito y un botón, y el aviso debajo.
+    /// El alto de una caja de campo: 6 arriba y abajo de una línea de 14.
+    fn alto_campo(&mut self) -> f64 {
+        let m = self.rotulos.linea("M", 14.0, 400.0);
+        6.0 + self.alto(&m) + 6.0
+    }
+
+    /// Mide una caja de campo en `y`, con un botón a la derecha de ancho `boton`. La comparten
+    /// el campo de las listas y las filas de la tarjeta del QR.
+    fn marco_campo(&mut self, x: f64, y: f64, ancho: f64, boton: Option<f64>) -> MarcoCampo {
+        let alto = self.alto_campo();
+        let linea = |x0: f64, x1: f64| Rect::new(x0, y + 6.0, x1, y + alto - 6.0);
+        let col = linea(x + 4.0, x + 4.0 + COLUMNA_GLIFO);
+        let boton = boton.map(|w| linea(x + ancho - 10.0 - w, x + ancho - 10.0));
+        let fin = boton.map_or(x + ancho - 10.0, |b| b.x0 - 10.0);
+        MarcoCampo {
+            caja: Rect::new(x, y, x + ancho, y + alto),
+            col,
+            texto: linea(col.x1 + TRAS_GLIFO + 10.0, fin),
+            boton,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn armar_campo(
         &mut self,
@@ -1033,12 +1146,16 @@ impl Ui {
             let entrada = self.campos.entry(l).or_default();
             entrada.preparar(c.generacion);
             let ver = entrada.ver;
-            let alto_texto = {
-                let m = self.rotulos.linea("M", 14.0, 400.0);
-                self.alto(&m)
-            };
-            let alto = 6.0 + alto_texto + 6.0;
-            let r = Rect::new(x, y, x + ancho, y + alto);
+            let lb = caja.boton.map(|b| {
+                let s = match b {
+                    BotonCampo::Ojo if ver => "\u{F0209}",
+                    BotonCampo::Ojo => "\u{F0208}",
+                    BotonCampo::Tilde(_) => "󰄬",
+                };
+                self.rotulos.linea(s, pt_glifo(), 400.0)
+            });
+            let m = self.marco_campo(x, y, ancho, lb.as_ref().map(|l| self.ancho(l)));
+            let r = m.caja;
             h.trazos.push(Trazo::Grupo {
                 r,
                 escala: 1.0,
@@ -1052,33 +1169,13 @@ impl Ui {
                 color: mezclar(&op(&p.on_surface, 0.06), &op(&p.error, 0.3), tinte),
             });
             let glifo = self.rotulos.linea(caja.glifo, pt_glifo(), 400.0);
-            let col = Rect::new(
-                x + 4.0,
-                y + 6.0,
-                x + 4.0 + COLUMNA_GLIFO,
-                y + 6.0 + alto_texto,
-            );
             h.trazos.push(Trazo::Glifo {
                 l: glifo,
-                c: col.center(),
+                c: m.col.center(),
                 color: op(&p.on_surface, 0.7),
             });
             // El botón de la derecha, en la columna de los tildes.
-            let mut fin_texto = x + ancho - 10.0;
-            if let Some(b) = caja.boton {
-                let s = match b {
-                    BotonCampo::Ojo if ver => "\u{F0209}",
-                    BotonCampo::Ojo => "\u{F0208}",
-                    BotonCampo::Tilde(_) => "󰄬",
-                };
-                let lb = self.rotulos.linea(s, pt_glifo(), 400.0);
-                let w = self.ancho(&lb);
-                let rb = Rect::new(
-                    x + ancho - 10.0 - w,
-                    y + 6.0,
-                    x + ancho - 10.0,
-                    y + 6.0 + alto_texto,
-                );
+            if let (Some(b), Some(lb), Some(rb)) = (caja.boton, lb, m.boton) {
                 let o = Objetivo::BotonCampo(l);
                 let color = if caja.ocupado {
                     op(&p.on_surface, 0.5)
@@ -1093,10 +1190,8 @@ impl Ui {
                     c: rb.center(),
                     color,
                 });
-                fin_texto = rb.x0 - 10.0;
             }
-            let tx = col.x1 + TRAS_GLIFO + 10.0;
-            let zona = Rect::new(tx, y + 6.0, fin_texto, y + 6.0 + alto_texto);
+            let zona = m.texto;
             let o = Objetivo::Campo(l);
             let editable = caja.fijo.is_none() && !caja.ocupado;
             if editable {
@@ -1105,7 +1200,7 @@ impl Ui {
             let enfocado = self.foco == Some(o);
             self.armar_entrada(h, l, caja, zona, enfocado, ahora);
             h.trazos.push(Trazo::Fin);
-            y += alto;
+            y += r.height();
         }
         if let Some((aviso, error)) = &c.aviso {
             y += 4.0;
@@ -1136,6 +1231,174 @@ impl Ui {
             y += al + 2.0;
         }
         y + 2.0
+    }
+
+    /// La tarjeta desplegable debajo de una Wi-Fi guardada: a la izquierda el código QR sobre el
+    /// cuadrito encendido (ver `colores_qr`) y a la derecha el
+    /// título/estado, la clave con el ojo y el botón de copiar.
+    fn armar_qr(
+        &mut self,
+        h: &mut Hoja,
+        qr: &VistaQr,
+        x: f64,
+        ancho: f64,
+        ahora: Instant,
+    ) -> f64 {
+        let p = self.paleta;
+        let y = 2.0;
+        let alto_caja = RELLENO * 2.0 + QR_LADO;
+        let r = Rect::new(x, y, x + ancho, y + alto_caja);
+        h.trazos.push(Trazo::Caja {
+            r,
+            radio: RADIO,
+            color: op(&p.on_surface, 0.06),
+        });
+
+        let cuadro = Rect::new(
+            x + RELLENO,
+            y + RELLENO,
+            x + RELLENO + QR_LADO,
+            y + RELLENO + QR_LADO,
+        );
+        let (a, b, tinta) = colores_qr(&p);
+        cuadrito_encendido(h, cuadro, &p, a, b);
+
+        let n = qr.qr.lado;
+        if n > 0 && qr.qr.modulos.len() == n * n {
+            let e = self.escala_f();
+            let px_cuadro = (QR_LADO * e).round();
+            let mod_px = (px_cuadro / (n as f64 + 6.0)).floor().max(2.0);
+            let qr_px = mod_px * n as f64;
+            let ox = cuadro.x0 + ((px_cuadro - qr_px) / 2.0).floor() / e;
+            let oy = cuadro.y0 + ((px_cuadro - qr_px) / 2.0).floor() / e;
+            let paso = mod_px / e;
+            // Cada tramo seguido de módulos de una fila, una caja.
+            for ry in 0..n {
+                let fila = &qr.qr.modulos[ry * n..(ry + 1) * n];
+                let mut rx = 0;
+                while rx < n {
+                    if !fila[rx] {
+                        rx += 1;
+                        continue;
+                    }
+                    let ini = rx;
+                    while rx < n && fila[rx] {
+                        rx += 1;
+                    }
+                    h.trazos.push(Trazo::Caja {
+                        r: Rect::new(
+                            ox + ini as f64 * paso,
+                            oy + ry as f64 * paso,
+                            ox + rx as f64 * paso,
+                            oy + (ry + 1) as f64 * paso,
+                        ),
+                        radio: 0.0,
+                        color: tinta,
+                    });
+                }
+            }
+        }
+
+        let dx = cuadro.x1 + AL_TEXTO;
+        let dw = (x + ancho - RELLENO - dx).max(0.0);
+        let titulo = self.rotulos.recortada(tr!("Compartir Wi-Fi"), 14.0, dw);
+        let sub = self.rotulos.recortada(&qr.subtitulo, 12.0, dw);
+        let (th, sh) = (self.alto(&titulo), self.alto(&sub));
+        let ty = if qr.clave.is_some() {
+            cuadro.y0 + 2.0
+        } else {
+            cuadro.y0 + ((QR_LADO - th - sh) / 2.0).floor()
+        };
+        h.trazos.push(Trazo::Texto {
+            l: titulo,
+            x: dx,
+            y: ty,
+            color: p.on_surface,
+        });
+        h.trazos.push(Trazo::Texto {
+            l: sub,
+            x: dx,
+            y: ty + th,
+            color: p.on_surface_variant,
+        });
+
+        if let Some((clave, _)) = &qr.clave {
+            // Dos cajas de campo apoyadas en el pie del QR: la clave con el ojo y «Copiar clave».
+            let alto_fila = self.alto_campo();
+            let by = cuadro.y1 - alto_fila;
+            let ky = by - 6.0 - alto_fila;
+
+            let ver = self.ver_qr.1;
+            let g_ojo = self
+                .rotulos
+                .linea(if ver { "\u{F0209}" } else { "\u{F0208}" }, pt_glifo(), 400.0);
+            let k = self.marco_campo(dx, ky, dw, Some(self.ancho(&g_ojo)));
+            h.trazos.push(Trazo::Caja {
+                r: k.caja,
+                radio: RADIO,
+                color: op(&p.on_surface, 0.06),
+            });
+            let g_llave = self.rotulos.linea("󰌆", pt_glifo(), 400.0);
+            h.trazos.push(Trazo::Glifo {
+                l: g_llave,
+                c: k.col.center(),
+                color: op(&p.on_surface, 0.7),
+            });
+            if let Some(rb) = k.boton {
+                h.objetivo(Objetivo::VerQr, rb, true);
+                let luz_ojo = self.luz(Objetivo::VerQr, ahora);
+                h.trazos.push(Trazo::Glifo {
+                    l: g_ojo,
+                    c: rb.center(),
+                    color: mezclar(&p.on_surface, &p.primary, luz_ojo),
+                });
+            }
+            let l_clave = if ver {
+                self.rotulos.recortada(clave.as_str(), 14.0, k.texto.width())
+            } else {
+                let n_chars = clave.as_str().chars().count().clamp(8, 24);
+                let puntos: String = std::iter::repeat_n('•', n_chars).collect();
+                self.rotulos.recortada(&puntos, 14.0, k.texto.width())
+            };
+            h.trazos.push(Trazo::Texto {
+                l: l_clave,
+                x: k.texto.x0,
+                y: k.texto.y0,
+                color: p.on_surface,
+            });
+
+            // Botón para copiar la clave.
+            let c = self.marco_campo(dx, by, dw, None);
+            let o_copiar = Objetivo::CopiarQr;
+            let fondo_copiar = self.fondo(o_copiar, 0.06, 0.14, false, ahora);
+            let luz_copiar = self.luz(o_copiar, ahora);
+            h.objetivo(o_copiar, c.caja, true);
+            h.trazos
+                .push(Trazo::escalar(c.caja, self.animos.escala(o_copiar, ahora)));
+            h.trazos.push(Trazo::Caja {
+                r: c.caja,
+                radio: RADIO,
+                color: fondo_copiar,
+            });
+            let g_copiar = self.rotulos.linea("󰆏", pt_glifo(), 400.0);
+            h.trazos.push(Trazo::Glifo {
+                l: g_copiar,
+                c: c.col.center(),
+                color: mezclar(&op(&p.on_surface, 0.7), &p.primary, luz_copiar),
+            });
+            let l_copiar = self
+                .rotulos
+                .recortada(tr!("Copiar clave"), 14.0, c.texto.width());
+            h.trazos.push(Trazo::Texto {
+                l: l_copiar,
+                x: c.texto.x0,
+                y: c.texto.y0,
+                color: p.on_surface,
+            });
+            h.trazos.push(Trazo::Fin);
+        }
+
+        y + alto_caja + 2.0
     }
 }
 
