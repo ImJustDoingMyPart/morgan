@@ -22,7 +22,7 @@ use morgan_motor::vello::peniko::{BlendMode, Fill, ImageData};
 
 use super::armar::pista;
 use super::avisos::tam_previa_en;
-use super::toque::{Arrastre, IZQUIERDO, Lado, Paso};
+use super::toque::{Arrastre, Costado, IZQUIERDO, Lado, Paso};
 use super::trazo::{self, Trazo};
 use super::{Animos, Desliz, Hoja, Objetivo, RADIO, Rotulos};
 use crate::centro::vista::{Aviso, EventoToast};
@@ -613,7 +613,7 @@ impl ToastsUi {
                 Objetivo::Aviso(id),
                 p,
                 TARJETA,
-                (true, true),
+                (Costado::SeVa, Costado::Vuelve),
                 t,
             ));
         }
@@ -639,7 +639,7 @@ impl ToastsUi {
         {
             let o = a.objetivo();
             let dx = self.deslices.get(&o).map_or(0.0, |d| d.dx(ahora));
-            match a.tiron(dx) {
+            match a.al_soltar(dx) {
                 Some(l) => self.de_costado(o, l, &mut eventos),
                 None => self.volver(o),
             }
@@ -883,9 +883,10 @@ mod tests {
         let c = ui.cartas[0].r.center();
         ui.apretar(c.x, c.y, IZQUIERDO, 1);
         ui.mover(c.x - 30.0, c.y, 2);
-        let e = ui.mover(c.x - 200.0, c.y, 3);
+        // A la izquierda copia al soltar, no al pasar el umbral.
+        assert!(ui.mover(c.x - 200.0, c.y, 300).is_empty());
+        let e = ui.soltar(c.x - 200.0, c.y, IZQUIERDO);
         assert!(matches!(e[..], [EventoToast::Copiar(4)]));
-        ui.soltar(c.x - 200.0, c.y, IZQUIERDO);
         ui.apretar(c.x, c.y, IZQUIERDO, 10);
         ui.mover(c.x + 30.0, c.y, 11);
         assert!(

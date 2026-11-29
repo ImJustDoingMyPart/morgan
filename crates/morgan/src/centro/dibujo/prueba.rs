@@ -208,7 +208,8 @@ fn captura_sin_compositor() {
     casa.qr = Some(crate::centro::vista::VistaQr {
         generacion: 1,
         subtitulo: "WPA2 · Escaneá para conectar".into(),
-        qr: crate::red::MatrizQr::generar(&payload).expect("qr"),
+        qr: crate::red::MatrizQr::generar(&payload),
+        cerrada: true,
         clave: Some((crate::red::ClaveQr::new("morgan-hypr-2026".into()), 31)),
         cerrar: 32,
     });
@@ -226,6 +227,26 @@ fn captura_sin_compositor() {
     capturar(&mut ui, "qr-wifi.ppm");
     ui.ver_qr = (1, true);
     capturar(&mut ui, "qr-wifi-clave.ppm");
+
+    // Recién deslizada: la tarjeta abierta con la placa vacía, la clave tapada y sin copiar.
+    let mut ui = nuevo();
+    let mut casa = Opcion::new("󰤨", "Fibertel_Casa_5G", Some(true), 8);
+    casa.abierta = true;
+    casa.qr = Some(crate::centro::vista::VistaQr {
+        generacion: 1,
+        subtitulo: "WPA2 · Escaneá para conectar".into(),
+        qr: None,
+        cerrada: true,
+        clave: None,
+        cerrar: 32,
+    });
+    ui.datos.listas.insert(
+        ListaId::Red,
+        Contenido::Opciones(vec![Opcion::new("󰤨", "Wi-Fi", Some(true), 7), casa]),
+    );
+    ui.desplegar(Some(ListaId::Red), Instant::now());
+    capturar(&mut ui, "qr-wifi-cargando.ppm");
+    assert!(ui.hoja.caja(Objetivo::CopiarQr).is_none() && ui.hoja.caja(Objetivo::VerQr).is_none());
 }
 
 #[test]
@@ -242,7 +263,8 @@ fn qr_wifi_deja_el_click_de_la_fila_y_responde_a_ojo_copiar_y_escape() {
     casa.qr = Some(VistaQr {
         generacion: 1,
         subtitulo: "WPA2 · Escaneá para conectar".into(),
-        qr: crate::red::MatrizQr::generar(&payload).unwrap(),
+        qr: crate::red::MatrizQr::generar(&payload),
+        cerrada: true,
         clave: Some((crate::red::ClaveQr::new("secreto123".into()), 201)),
         cerrar: 202,
     });

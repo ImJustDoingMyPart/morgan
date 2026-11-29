@@ -13,7 +13,7 @@ use super::avisos::{clave, duracion_limpiar};
 use super::{Desliz, Objetivo, Ui};
 use crate::centro::vista::{BotonCampo, Contenido, Evento, ListaId, Opcion, Toque};
 pub use crate::deslizable::Lado;
-use crate::deslizable::{ARRANQUE, decidir, tiron};
+use crate::deslizable::{ARRANQUE, UMBRAL, decidir, tiron};
 
 /// Lo que el centro le pide a su hilo.
 #[derive(Debug)]
@@ -25,6 +25,17 @@ pub enum Pedido {
     Pegar(ListaId),
 }
 
+/// Qué hace un lado de una fila que se arrastra. La que se va hace su acción al pasar el
+/// umbral y sigue de largo (olvidar, descartar). La que vuelve se frena en el umbral, sigue la
+/// mano sin volverse sola y hace la suya al soltar ahí (copiar, el QR): volver para atrás antes
+/// de soltar la cancela.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Costado {
+    Nada,
+    SeVa,
+    Vuelve,
+}
+
 /// Un arrastre de costado en curso (o por empezar: arranca con 20 px más horizontales que
 /// verticales).
 #[derive(Clone, Copy, Debug)]
@@ -32,8 +43,8 @@ pub struct Arrastre {
     objetivo: Objetivo,
     desde: Point,
     ancho: f64,
-    derecha: bool,
-    izquierda: bool,
+    derecha: Costado,
+    izquierda: Costado,
     activo: bool,
     hecho: bool,
     /// El último `dx` y su hora en ms, para la velocidad del tirón.
@@ -50,7 +61,7 @@ pub enum Paso {
     /// Todavía no arrancó.
     Nada,
     /// Va corrido `dx` (0 hacia un lado sin acción); `recien`: arrancó ahora y le gana al
-    /// click. Con `lado`, pasó el umbral: se hace sin esperar a soltar.
+    /// click. Con `lado`, pasó el umbral hacia uno que se va: se hace sin esperar a soltar.
     Corre {
         dx: f64,
         recien: bool,
@@ -59,13 +70,13 @@ pub enum Paso {
 }
 
 impl Arrastre {
-    /// Apretado en `desde` (en el contenido) sobre una fila de `ancho` con acción a la derecha,
-    /// a la izquierda o a los dos lados.
+    /// Apretado en `desde` (en el contenido) sobre una fila de `ancho`, con lo que hace cada
+    /// lado.
     pub fn nuevo(
         objetivo: Objetivo,
         desde: Point,
         ancho: f64,
-        (derecha, izquierda): (bool, bool),
+        (derecha, izquierda): (Costado, Costado),
         t: u32,
     ) -> Self {
         Arrastre {
@@ -89,11 +100,15 @@ impl Arrastre {
         self.objetivo
     }
 
-    fn vale(&self, l: Lado) -> bool {
+    fn costado(&self, l: Lado) -> Costado {
         match l {
             Lado::Derecha => self.derecha,
             Lado::Izquierda => self.izquierda,
         }
+    }
+
+    fn vale(&self, l: Lado) -> bool {
+        self.costado(l) != Costado::Nada
     }
 
     /// La mano en `(cx, cy)` del contenido, a los `t` ms.
@@ -123,11 +138,18 @@ impl Arrastre {
             recien = true;
         }
         // Hacia un lado sin acción no se mueve.
-        let dx = match (dx > 0.0, self.derecha, self.izquierda) {
-            (true, false, _) | (false, _, false) => 0.0,
+        let mut dx = match (dx > 0.0, self.derecha, self.izquierda) {
+            (true, Costado::Nada, _) | (false, _, Costado::Nada) => 0.0,
             _ => dx,
         };
-        let lado = decidir(dx, self.ancho);
+        let mut lado = decidir(dx, self.ancho);
+        if let Some(l) = lado
+            && self.costado(l) == Costado::Vuelve
+        {
+            let u = self.ancho * UMBRAL;
+            dx = dx.clamp(-u, u);
+            lado = None;
+        }
         if lado.is_some() {
             self.hecho = true;
             self.activo = false;
@@ -135,9 +157,12 @@ impl Arrastre {
         Paso::Corre { dx, recien, lado }
     }
 
-    /// Al soltar corrido `dx`: el lado de un tirón corto y rápido, si tiene acción.
-    pub fn tiron(&self, dx: f64) -> Option<Lado> {
-        tiron(dx, self.velocidad).filter(|l| self.vale(*l))
+    /// Al soltar corrido `dx`: el lado de un tirón corto y rápido, si tiene acción, o el de uno
+    /// que vuelve, soltado en el umbral.
+    pub fn al_soltar(&self, dx: f64) -> Option<Lado> {
+        tiron(dx, self.velocidad).filter(|l| self.vale(*l)).or_else(|| {
+            decidir(dx, self.ancho).filter(|l| self.costado(*l) == Costado::Vuelve)
+        })
     }
 }
 
@@ -274,7 +299,7 @@ impl Ui {
             && a.activo
         {
             let dx = self.deslices.get(&a.objetivo).map_or(0.0, |d| d.dx(ahora));
-            match a.tiron(dx) {
+            match a.al_soltar(dx) {
                 Some(l) => self.soltar_de_costado(a.objetivo, l, a.ancho, &mut pedidos),
                 None => self.volver(a.objetivo, 0.0),
             }
@@ -497,14 +522,21 @@ impl Ui {
 
     // ── De costado ──
 
-    fn lados(&self, o: Objetivo) -> (bool, bool) {
+    fn lados(&self, o: Objetivo) -> (Costado, Costado) {
+        let costado = |d: Option<&crate::centro::vista::Deslizar>| match d {
+            None => Costado::Nada,
+            Some(d) if d.se_va => Costado::SeVa,
+            Some(_) => Costado::Vuelve,
+        };
         match o {
-            Objetivo::Opcion(l, i) => self.opcion(l, i).map_or((false, false), |op| {
-                (op.derecha.is_some(), op.izquierda.is_some())
-            }),
-            Objetivo::Aviso(_) => (true, true),
-            Objetivo::Grupo(_) => (true, false),
-            _ => (false, false),
+            Objetivo::Opcion(l, i) => self
+                .opcion(l, i)
+                .map_or((Costado::Nada, Costado::Nada), |op| {
+                    (costado(op.derecha.as_ref()), costado(op.izquierda.as_ref()))
+                }),
+            Objetivo::Aviso(_) => (Costado::SeVa, Costado::Vuelve),
+            Objetivo::Grupo(_) => (Costado::SeVa, Costado::Nada),
+            _ => (Costado::Nada, Costado::Nada),
         }
     }
 
@@ -878,7 +910,13 @@ mod tests {
     #[test]
     fn el_arrastre_arranca_de_costado_y_se_hace_pasado_el_umbral() {
         let o = Objetivo::Aviso(1);
-        let mut a = Arrastre::nuevo(o, Point::new(0.0, 0.0), 200.0, (true, false), 1);
+        let mut a = Arrastre::nuevo(
+            o,
+            Point::new(0.0, 0.0),
+            200.0,
+            (Costado::SeVa, Costado::Nada),
+            1,
+        );
         // Poco, o más vertical que horizontal: sigue siendo un click o un scroll.
         assert_eq!(a.seguir(10.0, 0.0, 2), Paso::Nada);
         assert_eq!(a.seguir(30.0, 40.0, 3), Paso::Nada);
@@ -901,6 +939,33 @@ mod tests {
             }
         );
         assert_eq!(a.seguir(150.0, 0.0, 7), Paso::Nada, "ya se hizo");
+    }
+
+    #[test]
+    fn la_que_vuelve_se_frena_en_el_umbral_y_se_hace_al_soltar() {
+        let o = Objetivo::Opcion(ListaId::Red, 0);
+        let mut a = Arrastre::nuevo(
+            o,
+            Point::new(0.0, 0.0),
+            200.0,
+            (Costado::SeVa, Costado::Vuelve),
+            1,
+        );
+        assert!(matches!(a.seguir(-30.0, 0.0, 10), Paso::Corre { lado: None, .. }));
+        // Pasado el umbral no se hace todavía: queda en el umbral y sigue la mano.
+        assert_eq!(
+            a.seguir(-180.0, 0.0, 200),
+            Paso::Corre {
+                dx: -100.0,
+                recien: false,
+                lado: None
+            }
+        );
+        assert!(a.activo());
+        assert_eq!(a.al_soltar(-100.0), Some(Lado::Izquierda));
+        // Vuelto para atrás antes de soltar (y despacio, sin tirón): no se hace.
+        assert!(matches!(a.seguir(-60.0, 0.0, 400), Paso::Corre { dx: -60.0, lado: None, .. }));
+        assert_eq!(a.al_soltar(-60.0), None);
     }
 
     #[test]

@@ -164,7 +164,8 @@ struct Pedido {
 struct QrAbierto {
     ruta: zbus::zvariant::OwnedObjectPath,
     generacion: u64,
-    datos: red::DatosQr,
+    /// `None` hasta que NetworkManager da el SSID y la clave: la tarjeta ya está abierta.
+    datos: Option<red::DatosQr>,
 }
 
 /// Al portapapeles con `--sensitive`: el historial (cliphist) no la guarda.
@@ -1256,14 +1257,17 @@ impl Centro {
                         accion: a.tocar(p, move || yo3.alternar_qr(&ruta3)),
                     });
                 }
-                if let Some(q) = i.qr.borrow().as_ref().filter(|q| q.ruta == c.ruta) {
+                if let Some(q) = i.qr.borrow().as_ref().filter(|q| q.ruta == c.ruta)
+                    && let Some(seguridad) = c.seguridad
+                {
                     o.abierta = true;
                     let subtitulo = format!(
                         "{} · {}",
-                        morgan_idioma::t(q.datos.seguridad.etiqueta()),
+                        morgan_idioma::t(seguridad.etiqueta()),
                         tr!("Escaneá para conectar")
                     );
-                    let clave = q.datos.clave.as_ref().map(|cl| {
+                    let datos = q.datos.as_ref();
+                    let clave = datos.and_then(|d| d.clave.as_ref()).map(|cl| {
                         let cl2 = cl.clone();
                         let osd = i.osd.clone();
                         let id = a.tocar(p, move || copiar_clave(&osd, cl2.as_str()));
@@ -1279,7 +1283,8 @@ impl Centro {
                     o.qr = Some(vista::VistaQr {
                         generacion: q.generacion,
                         subtitulo,
-                        qr: q.datos.qr.clone(),
+                        qr: datos.map(|d| d.qr.clone()),
+                        cerrada: seguridad.pide_clave(),
                         clave,
                         cerrar,
                     });
@@ -1327,8 +1332,14 @@ impl Centro {
             self.pintar_red();
             return;
         }
+        // Se abre ya, con la placa vacía, y el QR se dibuja cuando llegan los datos.
         i.clave.replace(None);
-        let ruta2 = ruta.clone();
+        i.qr.replace(Some(QrAbierto {
+            ruta: ruta.clone(),
+            generacion: self.generacion(),
+            datos: None,
+        }));
+        self.pintar_red();
         let yo = self.clone();
         i.red.datos_qr(ruta, move |datos| {
             if !yo.abierto() || yo.inner.qr_pedido.get() != turno {
@@ -1336,15 +1347,14 @@ impl Centro {
             }
             match datos {
                 Some(d) => {
-                    let generacion = yo.generacion();
-                    yo.inner.qr.replace(Some(QrAbierto {
-                        ruta: ruta2,
-                        generacion,
-                        datos: d,
-                    }));
+                    if let Some(q) = yo.inner.qr.borrow_mut().as_mut() {
+                        q.datos = Some(d);
+                    }
                     yo.pintar_red();
                 }
                 None => {
+                    yo.inner.qr.replace(None);
+                    yo.pintar_red();
                     yo.inner.osd.mostrar(&crate::osd::Aviso::estado(
                         "󰐲",
                         "Wi-Fi",

@@ -1,6 +1,9 @@
-//! Las cuentas de una fila que se arrastra de costado (las usan el centro y los toasts). Al
-//! pasar el umbral la acción se hace sin esperar a soltar: llevar la tarjeta hasta el borde
-//! cuesta. Un tirón corto y rápido antes del umbral también cuenta.
+//! Las cuentas de una fila que se arrastra de costado (las usan el centro y los toasts). Hacia
+//! un lado en que la fila se va (olvidar, descartar), al pasar el umbral la acción se hace sin
+//! esperar a soltar: llevar la tarjeta hasta el borde cuesta. Hacia uno en que vuelve (copiar,
+//! el QR), la fila se frena en el umbral y la acción se hace al soltar ahí: si se hiciera al
+//! pasarlo, la fila volvería bajo la mano todavía arrastrando. Un tirón corto y rápido antes
+//! del umbral cuenta en los dos.
 //!
 //! El arrastre arranca recién cuando el movimiento es más horizontal que vertical y pasa
 //! unos píxeles: así el scroll del panel y el click siguen andando.

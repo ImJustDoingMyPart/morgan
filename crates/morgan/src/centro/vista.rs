@@ -100,8 +100,11 @@ pub struct VistaQr {
     /// Sube al cambiar de red: vuelve a ocultar la clave.
     pub generacion: u64,
     pub subtitulo: String,
-    pub qr: crate::red::MatrizQr,
-    /// La clave y su acción de copiar, en las redes cerradas.
+    /// `None` mientras NetworkManager da los datos: la placa se ve vacía.
+    pub qr: Option<crate::red::MatrizQr>,
+    /// Una red con clave: la tarjeta lleva la fila de la clave y la de copiarla desde que se abre.
+    pub cerrada: bool,
+    /// La clave y su acción de copiar, cuando llegó.
     pub clave: Option<(crate::red::ClaveQr, Id)>,
     pub cerrar: Id,
 }

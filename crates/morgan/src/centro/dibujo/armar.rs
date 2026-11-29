@@ -1191,8 +1191,12 @@ impl Ui {
         let (a, b, tinta) = colores_qr(&p);
         cuadrito_encendido(h, cuadro, &p, a, b);
 
-        let n = qr.qr.lado;
-        if n > 0 && qr.qr.modulos.len() == n * n {
+        // Mientras llegan los datos, la placa sola.
+        if let Some(m) = &qr.qr
+            && m.lado > 0
+            && m.modulos.len() == m.lado * m.lado
+        {
+            let n = m.lado;
             let e = self.escala_f();
             let px_cuadro = (QR_LADO * e).round();
             let mod_px = (px_cuadro / (n as f64 + 6.0)).floor().max(2.0);
@@ -1202,7 +1206,7 @@ impl Ui {
             let paso = mod_px / e;
             // Cada tramo seguido de módulos de una fila, una caja.
             for ry in 0..n {
-                let fila = &qr.qr.modulos[ry * n..(ry + 1) * n];
+                let fila = &m.modulos[ry * n..(ry + 1) * n];
                 let mut rx = 0;
                 while rx < n {
                     if !fila[rx] {
@@ -1232,7 +1236,7 @@ impl Ui {
         let titulo = self.rotulos.recortada(tr!("Compartir Wi-Fi"), 14.0, dw);
         let sub = self.rotulos.recortada(&qr.subtitulo, 12.0, dw);
         let (th, sh) = (self.alto(&titulo), self.alto(&sub));
-        let ty = if qr.clave.is_some() {
+        let ty = if qr.cerrada {
             cuadro.y0 + 2.0
         } else {
             cuadro.y0 + ((QR_LADO - th - sh) / 2.0).floor()
@@ -1250,8 +1254,10 @@ impl Ui {
             color: p.on_surface_variant,
         });
 
-        if let Some((clave, _)) = &qr.clave {
-            // Dos cajas de campo apoyadas en el pie del QR: la clave con el ojo y «Copiar clave».
+        if qr.cerrada {
+            // Dos cajas de campo apoyadas en el pie del QR: la clave con el ojo y «Copiar clave»,
+            // desde que se abre; mientras no llega la clave, tapada y sin responder.
+            let clave = qr.clave.as_ref().map(|(c, _)| c);
             let alto_fila = self.alto_campo();
             let by = cuadro.y1 - alto_fila;
             let ky = by - 6.0 - alto_fila;
@@ -1273,20 +1279,24 @@ impl Ui {
                 color: op(&p.on_surface, 0.7),
             });
             if let Some(rb) = k.boton {
-                h.objetivo(Objetivo::VerQr, rb, true);
+                if clave.is_some() {
+                    h.objetivo(Objetivo::VerQr, rb, true);
+                }
                 let luz_ojo = self.luz(Objetivo::VerQr, ahora);
                 h.trazos.push(Trazo::Glifo {
                     l: g_ojo,
                     c: rb.center(),
-                    color: mezclar(&p.on_surface, &p.primary, luz_ojo),
+                    color: if clave.is_some() {
+                        mezclar(&p.on_surface, &p.primary, luz_ojo)
+                    } else {
+                        op(&p.on_surface, APAGADO)
+                    },
                 });
             }
-            let l_clave = if ver {
-                self.rotulos.recortada(clave.as_str(), 14.0, k.texto.width())
-            } else {
-                let n_chars = clave.as_str().chars().count().clamp(8, 24);
-                let puntos: String = std::iter::repeat_n('•', n_chars).collect();
-                self.rotulos.recortada(&puntos, 14.0, k.texto.width())
+            // Tapada, siempre los mismos puntos: no dice el largo ni cambia cuando llega.
+            let l_clave = match clave.filter(|_| ver) {
+                Some(c) => self.rotulos.recortada(c.as_str(), 14.0, k.texto.width()),
+                None => self.rotulos.recortada("••••••••••••", 14.0, k.texto.width()),
             };
             h.trazos.push(Trazo::Texto {
                 l: l_clave,
@@ -1300,7 +1310,9 @@ impl Ui {
             let o_copiar = Objetivo::CopiarQr;
             let fondo_copiar = self.fondo(o_copiar, 0.06, 0.14, false, ahora);
             let luz_copiar = self.luz(o_copiar, ahora);
-            h.objetivo(o_copiar, c.caja, true);
+            if clave.is_some() {
+                h.objetivo(o_copiar, c.caja, true);
+            }
             h.trazos
                 .push(Trazo::escalar(c.caja, self.animos.escala(o_copiar, ahora)));
             h.trazos.push(Trazo::Caja {
@@ -1321,7 +1333,11 @@ impl Ui {
                 l: l_copiar,
                 x: c.texto.x0,
                 y: c.texto.y0,
-                color: p.on_surface,
+                color: if clave.is_some() {
+                    p.on_surface
+                } else {
+                    op(&p.on_surface, APAGADO)
+                },
             });
             h.trazos.push(Trazo::Fin);
         }
