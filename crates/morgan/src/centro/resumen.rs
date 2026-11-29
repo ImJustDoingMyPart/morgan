@@ -98,8 +98,21 @@ pub fn caffeine(activo: bool) -> Resumen {
     interruptor("󰅶", activo, tr!("Sin apagar pantalla"), tr!("Apagado"))
 }
 
-pub fn luz(activo: bool) -> Resumen {
-    interruptor("󰖔", activo, tr!("Encendida"), tr!("Apagada"))
+/// Como Energía: el glifo y el nombre del modo; con automática (el atardecer ya lo dice), lo
+/// próximo que hace (`proximo`: se prende y a qué hora), que en la tarjeta entra corto.
+/// Encendida es que la luz está puesta, en cualquier modo.
+pub fn luz(modo: crate::luz::Modo, prendida: bool, proximo: Option<(bool, String)>) -> Resumen {
+    let (glifo, nombre) = modo.etiqueta();
+    let estado = match proximo {
+        Some((true, h)) => trf!("Desde las {}", h),
+        Some((false, h)) => trf!("Hasta las {}", h),
+        None => nombre.to_owned(),
+    };
+    Resumen {
+        glifo,
+        estado,
+        encendida: prendida,
+    }
 }
 
 pub fn sesion(segundos: u64) -> Resumen {

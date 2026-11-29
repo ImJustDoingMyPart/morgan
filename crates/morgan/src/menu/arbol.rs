@@ -217,6 +217,7 @@ pub enum Cambio {
     CarpetaFondos(String),
     RotarFondos(u32),
     PrenderLuz(String),
+    SolLuz(bool),
     ApagarLuz(String),
     MatugenTipo(String),
     MatugenModo(String),
@@ -396,6 +397,7 @@ impl Cambio {
             Cambio::RotarFondos(h) => c.fondos.rotar = *h,
             Cambio::Horario(v) => c.luz.horario = *v,
             Cambio::PrenderLuz(h) => c.luz.prender = h.clone(),
+            Cambio::SolLuz(v) => c.luz.sol = *v,
             Cambio::ApagarLuz(h) => c.luz.apagar = h.clone(),
             Cambio::MatugenTipo(t) => c.matugen.tipo = t.clone(),
             Cambio::MatugenModo(m) => c.matugen.modo = m.clone(),
@@ -1577,14 +1579,30 @@ fn luz(c: &Config) -> Vec<Fila> {
     };
     let mut filas = color;
     filas.push(ajuste(
-        tr!("Prender y apagar sola"),
-        tr!("el centro la sigue prendiendo y apagando a mano"),
+        tr!("Automática"),
+        tr!("se prende y se apaga sola; también se elige en el centro"),
         Control::Casilla {
             activa: l.horario,
             que: Que::Config(Cambio::Horario(!l.horario)),
         },
     ));
+    let con_ciudad = c.clima.coordenadas().is_some();
     if l.horario {
+        let sol = if con_ciudad {
+            tr!("con la puesta y la salida del sol, en la ciudad del clima")
+        } else {
+            tr!("falta la ciudad del clima: usa las horas fijas")
+        };
+        filas.push(ajuste(
+            tr!("Horario"),
+            if l.sol { tr!("Sigue al sol") } else { tr!("Horas fijas") },
+            Control::Lista(vec![
+                opcion(tr!("Sigue al sol"), sol, Que::Config(Cambio::SolLuz(true))).activa(l.sol),
+                opcion(tr!("Horas fijas"), "", Que::Config(Cambio::SolLuz(false))).activa(!l.sol),
+            ]),
+        ));
+    }
+    if l.horario && (!l.sol || !con_ciudad) {
         filas.push(ajuste(
             tr!("Se prende a las"),
             &l.prender,
@@ -2049,10 +2067,19 @@ mod tests {
         // Sin horario no se muestran las horas: temperatura y la casilla.
         assert_eq!(p[1].filas.len(), 2);
         Cambio::Horario(true).aplicar(&mut c);
+        // Automática sigue al sol; sin ciudad en el clima, valen las horas fijas y se muestran.
+        let p = pagina_fija(Categoria::Pantalla, &c, &[]).unwrap();
+        assert_eq!(activas(lista(&p, 1, 2)), ["Sigue al sol"]);
+        assert_eq!(p[1].filas.len(), 5);
+        c.clima.latitud = Some(-34.6);
+        c.clima.longitud = Some(-58.4);
+        let p = pagina_fija(Categoria::Pantalla, &c, &[]).unwrap();
+        assert_eq!(p[1].filas.len(), 3, "con ciudad y sol, sin horas");
+        Cambio::SolLuz(false).aplicar(&mut c);
         Cambio::PrenderLuz("21:30".into()).aplicar(&mut c);
         let p = pagina_fija(Categoria::Pantalla, &c, &[]).unwrap();
-        assert_eq!(activas(lista(&p, 1, 2)), ["21:30"]);
-        assert_eq!(activas(lista(&p, 1, 3)), ["07:00"]);
+        assert_eq!(activas(lista(&p, 1, 3)), ["21:30"]);
+        assert_eq!(activas(lista(&p, 1, 4)), ["07:00"]);
         assert_eq!(horas(22, 23), ["22:00", "22:30", "23:00"]);
     }
 

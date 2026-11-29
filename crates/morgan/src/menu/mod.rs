@@ -45,6 +45,9 @@ type AlLauncher = Rc<dyn Fn(ModoLauncher)>;
 pub struct Servicios {
     pub config: Config,
     pub ruta_config: PathBuf,
+    /// `config.toml` no se pudo leer al arrancar: no se guarda nada encima (se perdería lo que
+    /// el usuario escribió a mano). Ver `notificaciones::config_rota`.
+    pub config_rota: bool,
     pub tema: Tema,
     pub notificaciones: Notificaciones,
     pub idle: Idle,
@@ -187,6 +190,13 @@ impl Menu {
             eprintln!("morgan: menú: {e}");
         }
         self.abrir(NivelMenu::Clima);
+    }
+
+    /// La luz nocturna automática, elegida desde el centro: el horario es de la config.
+    pub fn poner_luz_automatica(&self, si: bool) {
+        if let Err(e) = self.cambiar_config(&arbol::Cambio::Horario(si)) {
+            eprintln!("morgan: menú: {e}");
+        }
     }
 
     pub fn abierto(&self) -> bool {
@@ -1047,6 +1057,9 @@ impl Menu {
 
     fn cambiar_config(&self, cambio: &arbol::Cambio) -> Result<(), String> {
         let i = &self.inner;
+        if i.s.config_rota {
+            return Err(tr!("la config tiene un error: arreglala y tocá «Reintentar» en su aviso").into());
+        }
         let mut c = i.config.borrow().clone();
         cambio.aplicar(&mut c);
         config::guardar(&i.s.ruta_config, &c).map_err(|e| e.to_string())?;
@@ -1060,7 +1073,7 @@ impl Menu {
         i.s.idle.aplicar_config(&c.idle);
         i.s.audio.aplicar_config(&c.sonido);
         i.s.sonidos.aplicar_config(&c.sonido);
-        i.s.luz.aplicar_config(&c.luz);
+        i.s.luz.aplicar_config(&c.luz, c.clima.coordenadas());
         i.s.fondos.aplicar_config(&c.fondos);
         i.s.calendario.aplicar_config(&c.clima);
         i.s.centro.aplicar_config(&c.sonido);

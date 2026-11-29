@@ -5,8 +5,18 @@
 //! otro agente ya registrado en la sesión, polkitd rechaza el registro y morgan sigue sin el
 //! suyo (lo dice el journal).
 //!
+//! El mismo diálogo atiende las claves que pide NetworkManager (`red_agente.rs`): un pedido
+//! con `clave` no pasa por PAM, devuelve lo escrito. Comparten la fila, así que nunca hay dos
+//! diálogos de clave a la vez.
+//!
 //! Los pedidos van de a uno: los que llegan con uno abierto esperan en fila. Un fallo deja el
 //! pedido abierto para otro intento, como hacen los agentes de GNOME y KDE.
+//!
+//! Un registro vale mientras viva ese polkitd: si se reinicia (una actualización, un
+//! `systemctl restart polkit`), el nuevo no conoce a nadie y `pkexec` cae a su pedido de texto.
+//! morgan sigue el dueño de `org.freedesktop.PolicyKit1` en el bus: cuando vuelve, se registra
+//! otra vez; cuando se va, los pedidos abiertos se cierran (nadie va a contestarlos). Idea de
+//! pleamar (#105) y Kanade.
 
 pub mod ayudante;
 pub mod secreto;
@@ -52,6 +62,19 @@ struct Pedido {
     detalle: Option<String>,
     /// `true` si autenticó; cualquier otra cosa es cancelar.
     respuesta: async_channel::Sender<bool>,
+    /// Un pedido de NetworkManager: lo escrito va acá, sin PAM.
+    clave: Option<async_channel::Sender<Secreto>>,
+}
+
+/// Una clave que pide NetworkManager, para el mismo diálogo. `respuesta` recibe la clave, o
+/// `None` si se canceló (Escape, click afuera, o NetworkManager dejó de esperar).
+pub struct PedidoClave {
+    /// Para cancelarlo: `CancelGetSecrets` llega con la conexión y el setting.
+    pub cookie: String,
+    /// Va como el usuario del campo: el nombre de la red.
+    pub red: String,
+    pub mensaje: String,
+    pub detalle: Option<String>,
 }
 
 struct Actual {
@@ -109,13 +132,20 @@ impl Polkit {
         let (gtx, grx) = async_channel::unbounded();
         let weak = Rc::downgrade(&p.inner);
         glib::MainContext::default().spawn_local(async move {
-            match registrar(gtx).await {
-                Ok(id) => eprintln!("morgan: polkit: agente registrado en la sesión {id}"),
+            let conn = match publicar(gtx).await {
+                Ok(c) => c,
                 Err(e) => {
-                    eprintln!("morgan: polkit: no se registró el agente: {e}");
+                    eprintln!("morgan: polkit: no se publicó el agente: {e}");
                     return;
                 }
-            }
+            };
+            registrar_y_avisar(&conn).await;
+            let w = weak.clone();
+            glib::MainContext::default().spawn_local(async move {
+                if let Err(e) = seguir_a_polkitd(&conn, w).await {
+                    eprintln!("morgan: polkit: no se puede seguir a polkitd: {e}");
+                }
+            });
             while let Ok(d) = grx.recv().await {
                 let Some(inner) = weak.upgrade() else { return };
                 let p = Polkit { inner };
@@ -126,6 +156,27 @@ impl Polkit {
             }
         });
         p
+    }
+
+    /// Un pedido de NetworkManager. La clave, o `None` si se canceló.
+    pub async fn pedir_clave(&self, p: PedidoClave) -> Option<Secreto> {
+        let (btx, brx) = async_channel::bounded(1);
+        let (stx, srx) = async_channel::bounded(1);
+        self.empezar(Pedido {
+            cookie: p.cookie,
+            usuario: p.red,
+            mensaje: p.mensaje,
+            detalle: p.detalle,
+            respuesta: btx,
+            clave: Some(stx),
+        });
+        // `enviar` manda la clave antes de cerrar con `true`: si llegó, ya está.
+        let _ = brx.recv().await;
+        srx.try_recv().ok()
+    }
+
+    pub fn cancelar_clave(&self, cookie: &str) {
+        self.cancelar(cookie);
     }
 
     fn empezar(&self, pedido: Pedido) {
@@ -175,6 +226,17 @@ impl Polkit {
     }
 
     fn enviar(&self, clave: Secreto) {
+        let de_red = {
+            let actual = self.inner.actual.borrow();
+            actual.as_ref().and_then(|a| a.pedido.clave.clone())
+        };
+        if let Some(tx) = de_red {
+            if clave.bytes().is_empty() {
+                return;
+            }
+            let _ = tx.try_send(clave);
+            return self.terminar(true);
+        }
         let mut actual = self.inner.actual.borrow_mut();
         let Some(a) = actual.as_mut() else { return };
         if a.vista.ocupado {
@@ -289,6 +351,14 @@ impl Polkit {
         });
     }
 
+    /// polkitd se fue: lo abierto y lo que esperaba ya no tienen quién los conteste.
+    fn soltar_todo(&self) {
+        for p in self.inner.cola.borrow_mut().drain(..) {
+            let _ = p.respuesta.try_send(false);
+        }
+        self.terminar(false);
+    }
+
     fn terminar(&self, ok: bool) {
         let Some(a) = self.inner.actual.take() else {
             return;
@@ -305,12 +375,59 @@ fn sin_dos_puntos(s: &str) -> String {
     s.trim().trim_end_matches(':').trim_end().to_owned()
 }
 
-async fn registrar(pedidos: async_channel::Sender<DelAgente>) -> zbus::Result<String> {
+/// El objeto del agente, una sola vez, en la conexión que vive con morgan.
+async fn publicar(pedidos: async_channel::Sender<DelAgente>) -> zbus::Result<zbus::Connection> {
     let conn = crate::sistema::bus().await?;
     conn.object_server().at(RUTA, Agente { pedidos }).await?;
+    Ok(conn)
+}
+
+async fn registrar_y_avisar(conn: &zbus::Connection) {
+    match registrar(conn).await {
+        Ok(id) => eprintln!("morgan: polkit: agente registrado en la sesión {id}"),
+        Err(e) => eprintln!("morgan: polkit: no se registró el agente: {e}"),
+    }
+}
+
+const POLKITD: &str = "org.freedesktop.PolicyKit1";
+
+/// `NameOwnerChanged` de polkitd: dueño nuevo, registrarse; sin dueño, soltar lo abierto.
+async fn seguir_a_polkitd(
+    conn: &zbus::Connection,
+    agente: std::rc::Weak<Inner>,
+) -> zbus::Result<()> {
+    use futures_lite::StreamExt;
+    let regla = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.DBus")?
+        .member("NameOwnerChanged")?
+        .arg(0, POLKITD)?
+        .build();
+    let mut senales = zbus::MessageStream::for_match_rule(regla, conn, Some(16)).await?;
+    while let Some(Ok(m)) = senales.next().await {
+        let Ok((nombre, _, nuevo)) = m.body().deserialize::<(String, String, String)>() else {
+            continue;
+        };
+        if nombre != POLKITD {
+            continue;
+        }
+        if nuevo.is_empty() {
+            eprintln!("morgan: polkit: polkitd se fue");
+            if let Some(inner) = agente.upgrade() {
+                Polkit { inner }.soltar_todo();
+            }
+        } else {
+            eprintln!("morgan: polkit: polkitd volvió");
+            registrar_y_avisar(conn).await;
+        }
+    }
+    Ok(())
+}
+
+async fn registrar(conn: &zbus::Connection) -> zbus::Result<String> {
     // morgan corre en una unidad de usuario: `session/auto` es la sesión gráfica.
     let id: String = Proxy::new(
-        &conn,
+        conn,
         "org.freedesktop.login1",
         "/org/freedesktop/login1/session/auto",
         "org.freedesktop.login1.Session",
@@ -323,7 +440,7 @@ async fn registrar(pedidos: async_channel::Sender<DelAgente>) -> zbus::Result<St
         HashMap::from([("session-id", Value::from(id.clone()))]),
     );
     Proxy::new(
-        &conn,
+        conn,
         "org.freedesktop.PolicyKit1",
         "/org/freedesktop/PolicyKit1/Authority",
         "org.freedesktop.PolicyKit1.Authority",
@@ -421,6 +538,7 @@ impl Agente {
             mensaje: message,
             detalle: detalle(&details),
             respuesta: tx,
+            clave: None,
         };
         self.pedidos
             .send(DelAgente::Empezar(pedido))

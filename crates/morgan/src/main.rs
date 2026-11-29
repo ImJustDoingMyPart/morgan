@@ -54,12 +54,14 @@ mod polkit;
 mod pila;
 mod privacidad;
 mod red;
+mod red_agente;
 mod reproductor;
 mod setup;
 mod setup_atajos;
 mod setup_paquetes;
 mod setup_parar;
 mod sistema;
+mod sol;
 mod sonidos;
 mod teclas;
 mod tema;
@@ -117,11 +119,14 @@ fn main() -> ExitCode {
             eprintln!("morgan: renombrado (nombre de antes de 0.1.2): {r}");
         }
     }
-    let config = match config::load(&config_path) {
-        Ok(c) => c,
+    // Una config rota no deja sin shell: arranca con lo de fábrica, lo avisa con archivo, línea
+    // y columna, y no escribe nada a partir de ella (ni el compositor, ni el greeter, ni el menú).
+    let (config, rota) = match config::load(&config_path) {
+        Ok(c) => (c, None),
         Err(e) => {
             eprintln!("morgan: {e}");
-            return ExitCode::FAILURE;
+            let detalle = notificaciones::config_rota::detalle(&config_path, &e);
+            (config::Config::default(), Some(detalle))
         }
     };
     // La pregunta a uwsm tarda: que se haga ya.
@@ -149,7 +154,7 @@ fn main() -> ExitCode {
     pixeles::leer_salidas();
     let arrancar = move || {
         animaciones::poner(&config.apariencia.velocidad);
-        {
+        if rota.is_none() {
             let (c, ruta) = (config.clone(), config_path.clone());
             glib::MainContext::default().spawn_local(async move {
                 if let Err(e) = compositor::aplicar_config(&c, &ruta).await {
@@ -178,7 +183,9 @@ fn main() -> ExitCode {
             morgan_motor::forma::Borde::de(&config.apariencia.sombra),
         );
         // Las copias para el greeter: ahora y con cada tema.
-        greeter::iniciar(&config_path);
+        if rota.is_none() {
+            greeter::iniciar(&config_path);
+        }
         tema.al_cambiar(|_, _, _| greeter::copiar());
         let compositor = Compositor::new();
         compositor.al_salidas(|_| greeter::copiar_tarde());
@@ -206,7 +213,7 @@ fn main() -> ExitCode {
         }
         let agenda = agenda::Agenda::new();
         let idle = idle::Idle::new(&config.idle, compositor.clone());
-        let luz = luz::Luz::new(&config.luz, osd.clone());
+        let luz = luz::Luz::new(&config.luz, config.clima.coordenadas(), osd.clone());
         let brillo = brillo::Brillo::new();
         let centro = Centro::new(centro::Servicios {
             notificaciones: notificaciones.clone(),
@@ -225,6 +232,10 @@ fn main() -> ExitCode {
         let calendario = calendario::Calendario::new(hilo_barra.clone(), &agenda, &config.clima);
         let calculadora = calculadora::Calculadora::new(&centro);
         let polkit = polkit::Polkit::new(&centro);
+        {
+            let c = centro.clone();
+            red_agente::arrancar(polkit.clone(), std::rc::Rc::new(move || c.probando_clave()));
+        }
         let audio = Audio::new(&config.sonido);
         let sonidos = sonidos::Sonidos::new(&config.sonido);
         let ventanas = ventanas::Ventanas::new(compositor.clone(), &centro, config.shell.esquina);
@@ -253,6 +264,7 @@ fn main() -> ExitCode {
                 menu::Servicios {
                     config: config.clone(),
                     ruta_config: config_path.clone(),
+                    config_rota: rota.is_some(),
                     tema: tema.clone(),
                     notificaciones: notificaciones.clone(),
                     idle: idle.clone(),
@@ -365,6 +377,15 @@ fn main() -> ExitCode {
         servicios
             .fondos
             .al_volver(move || m.abrir(NivelMenu::Fondos));
+        let m = servicios.menu.clone();
+        servicios
+            .luz
+            .al_automatica(move |si| m.poner_luz_automatica(si));
+        // Al final, con los toasts ya escuchando: si no, el aviso queda solo en el historial.
+        if let Some(d) = rota.clone() {
+            let n = servicios.notificaciones.clone();
+            glib::idle_add_local_once(move || n.config_rota(&d));
+        }
         let calls = calls.clone();
         glib::MainContext::default().spawn_local(async move {
             let _tema = tema;

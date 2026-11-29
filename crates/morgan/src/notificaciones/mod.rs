@@ -1,6 +1,7 @@
 //! El estado vive acá, en el hilo de GTK: los toasts y el centro de control son vistas.
 
 pub mod captura;
+pub mod config_rota;
 pub mod markup;
 pub mod modelo;
 pub mod servidor;
@@ -152,6 +153,11 @@ impl Notificaciones {
         self.recibir(n)
     }
 
+    /// El aviso fijo de una `config.toml` que no se pudo leer (`config_rota`).
+    pub fn config_rota(&self, detalle: &str) {
+        self.interna(config_rota::notificacion(detalle, servidor::ahora()));
+    }
+
     pub fn captura(&self, ruta: &Path) -> Result<(), String> {
         if !ruta.is_absolute() || !ruta.is_file() {
             return Err(trf!("no hay una captura en {}", ruta.display()));
@@ -297,6 +303,18 @@ impl Notificaciones {
         let Some(n) = self.get(id) else {
             return;
         };
+        if config_rota::es(&n) {
+            // Bien: morgan se reinicia. Si sigue rota, el aviso dice el error de ahora.
+            let ruta = crate::config::path();
+            match ruta.map_err(|e| e.to_string()).and_then(|r| config_rota::reintentar(&r)) {
+                Ok(()) => {}
+                Err(detalle) => {
+                    self.cerrar(id, Razon::Usuario);
+                    self.config_rota(&detalle);
+                }
+            }
+            return;
+        }
         if n.acciones.iter().any(|a| a.clave == clave) {
             if captura::es_captura(&n) {
                 captura::accion(&n, clave);

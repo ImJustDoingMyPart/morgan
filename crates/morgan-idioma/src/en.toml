@@ -140,8 +140,7 @@
 "2500 K · muy cálida" = "2500 K · very warm"
 "4000 K · la de siempre" = "4000 K · the usual"
 "{} K" = "{} K"
-"Prender y apagar sola" = "Turn on and off by itself"
-"el centro la sigue prendiendo y apagando a mano" = "the control center can still toggle it by hand"
+"Automática" = "Automatic"
 "Se prende a las" = "Turns on at"
 "Se apaga a las" = "Turns off at"
 
@@ -1053,3 +1052,26 @@
 # menu/arbol.rs (fundido antes del idle)
 "Fundido antes" = "Fade first"
 "la pantalla se oscurece 2 s antes de apagarse o bloquearse; una tecla lo cancela" = "the screen fades for 2 s before turning off or locking; a key cancels it"
+
+# luz.rs, centro/resumen.rs y menu/arbol.rs (luz nocturna en tres modos)
+"Desde las {}" = "From {}"
+"Hasta las {}" = "Until {}"
+"se prende y se apaga sola; también se elige en el centro" = "turns on and off by itself; also chosen in the control center"
+"con la puesta y la salida del sol, en la ciudad del clima" = "at sunset and sunrise, in the weather's city"
+"falta la ciudad del clima: usa las horas fijas" = "no weather city set: uses the fixed hours"
+"Horario" = "Schedule"
+"Sigue al sol" = "Follows the sun"
+"Horas fijas" = "Fixed hours"
+
+# notificaciones/config_rota.rs y menu/mod.rs (config.toml rota)
+"la config tiene un error: arreglala y tocá «Reintentar» en su aviso" = "the config has an error: fix it and press “Retry” on its notice"
+"línea {}, columna {}: {}" = "line {}, column {}: {}"
+"La config tiene un error" = "The config has an error"
+"{}\nmorgan arrancó con lo de fábrica y el menú no guarda hasta que se arregle." = "{}\nmorgan started with the defaults, and the menu won't save until it's fixed."
+"Reintentar" = "Retry"
+"ya está bien: reiniciá morgan para usarla" = "it's fine now: restart morgan to use it"
+
+# red_agente.rs (claves que pide NetworkManager)
+"La red «{}» pide la contraseña de tu cuenta para conectarse." = "The network “{}” asks for your account's password to connect."
+"La red «{}» pide su contraseña para conectarse." = "The network “{}” asks for its password to connect."
+"NetworkManager la guarda en el perfil de la red" = "NetworkManager saves it in the network's profile"

@@ -1,4 +1,7 @@
-//! Lo que se toca a mano vale hasta el próximo cambio de horario.
+//! Tres modos, como los perfiles de energía: apagada, encendida y automática. Automática es el
+//! horario de la config (`[nightlight] schedule`): sigue al sol (`sol.rs`, con la ciudad del
+//! clima) o a las horas fijas. Elegir encendida o apagada en el centro sale de automática;
+//! `morganctl nightlight toggle` con automática vale hasta el próximo cambio de horario.
 //!
 //! Fuera de Hyprland, en vez de `hyprsunset` corre `morgan nightlight` (`gama.rs`), con el
 //! mismo trato.
@@ -44,6 +47,50 @@ pub fn plan(ahora: u32, prender: u32, apagar: u32) -> (bool, u32) {
     (dentro, (proximo + DIA - ahora) % DIA)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modo {
+    Apagada,
+    Encendida,
+    Automatica,
+}
+
+impl Modo {
+    pub const TODOS: [Modo; 3] = [Modo::Apagada, Modo::Encendida, Modo::Automatica];
+
+    /// El glifo y el nombre, para la tarjeta y su lista: un sol, una luna y un atardecer.
+    pub fn etiqueta(self) -> (&'static str, &'static str) {
+        match self {
+            Modo::Apagada => ("󰖙", tr!("Apagada")),
+            Modo::Encendida => ("󰖔", tr!("Encendida")),
+            Modo::Automatica => ("󰖚", tr!("Automática")),
+        }
+    }
+}
+
+/// Cuándo se prende y se apaga hoy, en minutos del día: la puesta y la salida del sol, o las
+/// horas fijas si no hay ciudad, no se pide el sol o ese día no sale (noche o día polar).
+pub fn horario_de_hoy(
+    c: &config::Luz,
+    coordenadas: Option<(f64, f64)>,
+    fecha: (i32, u32, u32),
+    offset_min: i32,
+) -> (u32, u32) {
+    if c.sol
+        && let Some((lat, lon)) = coordenadas
+        && let Some((sale, se_pone)) = crate::sol::salida_y_puesta(lat, lon, fecha, offset_min)
+    {
+        return (se_pone, sale);
+    }
+    (
+        config::minutos_del_dia(&c.prender),
+        config::minutos_del_dia(&c.apagar),
+    )
+}
+
+pub fn hora(minutos: u32) -> String {
+    format!("{:02}:{:02}", minutos / 60 % 24, minutos % 60)
+}
+
 pub fn aviso(prendida: bool, temperatura: u32) -> Aviso {
     let texto = if prendida {
         trf!("Activada · {} K", temperatura)
@@ -53,6 +100,8 @@ pub fn aviso(prendida: bool, temperatura: u32) -> Aviso {
     Aviso::estado("󰖔", tr!("Luz nocturna"), &texto, prendida, 2000)
 }
 
+type AlAutomatica = Rc<dyn Fn(bool)>;
+
 #[derive(Clone)]
 pub struct Luz {
     inner: Rc<Inner>,
@@ -60,6 +109,10 @@ pub struct Luz {
 
 struct Inner {
     config: RefCell<config::Luz>,
+    /// Las del clima, para seguir al sol.
+    coordenadas: Cell<Option<(f64, f64)>>,
+    /// Guarda el horario en la config (lo hace el menú, dueño del archivo).
+    al_automatica: RefCell<Option<AlAutomatica>>,
     osd: Osd,
     turno: Cell<u64>,
     estado: Cell<Option<bool>>,
@@ -71,10 +124,12 @@ struct Inner {
 }
 
 impl Luz {
-    pub fn new(c: &config::Luz, osd: Osd) -> Self {
+    pub fn new(c: &config::Luz, coordenadas: Option<(f64, f64)>, osd: Osd) -> Self {
         let luz = Luz {
             inner: Rc::new(Inner {
                 config: RefCell::new(c.clone()),
+                coordenadas: Cell::new(coordenadas),
+                al_automatica: RefCell::default(),
                 osd,
                 turno: Cell::new(0),
                 estado: Cell::new(None),
@@ -96,6 +151,60 @@ impl Luz {
 
     pub fn prendida(&self) -> bool {
         self.inner.prendida.get()
+    }
+
+    pub fn modo(&self) -> Modo {
+        if self.inner.config.borrow().horario {
+            Modo::Automatica
+        } else if self.prendida() {
+            Modo::Encendida
+        } else {
+            Modo::Apagada
+        }
+    }
+
+    /// Con automática, el próximo cambio: `(se prende, "HH:MM")`.
+    pub fn proximo(&self) -> Option<(bool, String)> {
+        let c = self.inner.config.borrow();
+        if !c.horario {
+            return None;
+        }
+        let ahora = glib::DateTime::now_local().ok()?;
+        let (prender, apagar) = self.horario(&c, &ahora);
+        let minutos = ahora.hour() as u32 * 60 + ahora.minute() as u32;
+        let (dentro, _) = plan(minutos, prender, apagar);
+        Some((!dentro, hora(if dentro { apagar } else { prender })))
+    }
+
+    fn horario(&self, c: &config::Luz, ahora: &glib::DateTime) -> (u32, u32) {
+        let fecha = (ahora.year(), ahora.month() as u32, ahora.day_of_month() as u32);
+        let offset = (ahora.utc_offset().as_seconds() / 60) as i32;
+        horario_de_hoy(c, self.inner.coordenadas.get(), fecha, offset)
+    }
+
+    pub fn al_automatica(&self, f: impl Fn(bool) + 'static) {
+        self.inner.al_automatica.replace(Some(Rc::new(f)));
+    }
+
+    /// Desde la lista del centro. Automática guarda el horario y él decide; encendida o apagada
+    /// lo sacan y ponen la luz así.
+    pub fn elegir(&self, modo: Modo) {
+        let automatica = modo == Modo::Automatica;
+        if self.inner.config.borrow().horario != automatica {
+            let f = self.inner.al_automatica.borrow().clone();
+            match f {
+                Some(f) => f(automatica),
+                None => {
+                    let mut c = self.inner.config.borrow().clone();
+                    c.horario = automatica;
+                    self.aplicar_config(&c, self.inner.coordenadas.get());
+                }
+            }
+        }
+        if !automatica {
+            self.lanzar(modo == Modo::Encendida);
+        }
+        self.avisar_oyentes();
     }
 
     pub fn al_cambiar(&self, f: impl Fn() + 'static) {
@@ -127,8 +236,15 @@ impl Luz {
                         .await;
             }
             glib::timeout_future(FUNDIDO).await;
+            // `morgan nightlight` ya salió solo y systemd borró la unidad (`--collect`): parar
+            // una que no existe da error, y antes eso dejaba la tarjeta en «Encendida».
+            if i.orden.get() == orden
+                && let Err(e) = comando::salida(&["systemctl", "--user", "stop", UNIDAD]).await
+                && unidad_activa().await
+            {
+                return Err(e);
+            }
             if i.orden.get() == orden {
-                comando::salida(&["systemctl", "--user", "stop", UNIDAD]).await?;
                 let _ = comando::salida(&["systemctl", "--user", "stop", UNIDAD_VIEJA]).await;
             }
         }
@@ -155,23 +271,23 @@ impl Luz {
         });
     }
 
-    pub fn alternar(&self) {
-        self.lanzar(!self.prendida());
-    }
-
-    pub fn aplicar_config(&self, c: &config::Luz) {
-        // El menú lo llama con cualquier cambio de la config: si `[nightlight]` no cambió, nada.
+    pub fn aplicar_config(&self, c: &config::Luz, coordenadas: Option<(f64, f64)>) {
+        // El menú lo llama con cualquier cambio de la config: si `[nightlight]` y la ciudad no
+        // cambiaron, nada.
         let antes = self.inner.config.replace(c.clone());
-        if antes == *c {
+        let lugar = self.inner.coordenadas.replace(coordenadas) != coordenadas;
+        if antes == *c && !lugar {
             return;
         }
         if antes.temperatura != c.temperatura && self.prendida() {
             self.lanzar(true);
         }
-        if (antes.horario, &antes.prender, &antes.apagar) != (c.horario, &c.prender, &c.apagar) {
+        let horario = |c: &config::Luz| (c.horario, c.sol, c.prender.clone(), c.apagar.clone());
+        if horario(&antes) != horario(c) || (lugar && c.horario && c.sol) {
             self.inner.estado.set(None);
             self.armar();
         }
+        self.avisar_oyentes();
     }
 
     fn armar(&self) {
@@ -185,11 +301,8 @@ impl Luz {
             return;
         };
         let minutos = ahora.hour() as u32 * 60 + ahora.minute() as u32;
-        let (dentro, faltan) = plan(
-            minutos,
-            config::minutos_del_dia(&c.prender),
-            config::minutos_del_dia(&c.apagar),
-        );
+        let (prender, apagar) = self.horario(&c, &ahora);
+        let (dentro, faltan) = plan(minutos, prender, apagar);
         // Solo al cambiar: lo prendido o apagado a mano no se pisa a cada vuelta.
         if i.estado.replace(Some(dentro)) != Some(dentro) {
             self.lanzar(dentro);
@@ -279,6 +392,25 @@ mod tests {
         assert_eq!(plan(23 * 60 + 30, p, a), (true, 7 * 60 + 30));
         assert_eq!(plan(3 * 60, p, a), (true, 4 * 60));
         assert_eq!(plan(7 * 60, p, a), (false, 13 * 60));
+    }
+
+    #[test]
+    fn horario_del_sol_o_las_horas_fijas() {
+        let mut c = config::Luz {
+            horario: true,
+            ..Default::default()
+        };
+        let madrid = Some((40.417583, -3.739399));
+        // Se prende con la puesta (17:48) y se apaga con la salida (08:22), ±2 min.
+        let (p, a) = horario_de_hoy(&c, madrid, (2026, 12, 5), 60);
+        assert!(p.abs_diff(17 * 60 + 48) <= 2 && a.abs_diff(8 * 60 + 22) <= 2, "{p} {a}");
+        // Sin ciudad, sin sol pedido o en la noche polar: las horas fijas.
+        let fijas = (20 * 60, 7 * 60);
+        assert_eq!(horario_de_hoy(&c, None, (2026, 12, 5), 60), fijas);
+        assert_eq!(horario_de_hoy(&c, Some((69.65, 18.94)), (2026, 12, 5), 60), fijas);
+        c.sol = false;
+        assert_eq!(horario_de_hoy(&c, madrid, (2026, 12, 5), 60), fijas);
+        assert_eq!(hora(7 * 60 + 2), "07:02");
     }
 
     #[test]

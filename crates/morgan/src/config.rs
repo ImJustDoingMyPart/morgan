@@ -268,6 +268,10 @@ pub struct Luz {
     pub temperatura: u32,
     #[serde(rename = "schedule")]
     pub horario: bool,
+    /// Con horario: se prende con la puesta del sol y se apaga con la salida, en la ciudad del
+    /// clima (`[weather]`); sin ciudad, las horas fijas.
+    #[serde(rename = "follow_sun")]
+    pub sol: bool,
     #[serde(deserialize_with = "hora")]
     #[serde(rename = "start")]
     pub prender: String,
@@ -281,6 +285,7 @@ impl Default for Luz {
         Luz {
             temperatura: 4000,
             horario: false,
+            sol: true,
             prender: "20:00".into(),
             apagar: "07:00".into(),
         }
@@ -319,6 +324,12 @@ pub struct Clima {
     pub latitud: Option<f64>,
     #[serde(rename = "longitude")]
     pub longitud: Option<f64>,
+}
+
+impl Clima {
+    pub fn coordenadas(&self) -> Option<(f64, f64)> {
+        Some((self.latitud?, self.longitud?))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]

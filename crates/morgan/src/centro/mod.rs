@@ -293,6 +293,11 @@ impl Centro {
         self.inner.al_calculadora.replace(Some(Rc::new(f)));
     }
 
+    /// Hay una Wi-Fi probando la clave escrita en el centro.
+    pub fn probando_clave(&self) -> bool {
+        self.inner.clave.borrow().as_ref().is_some_and(|p| p.ocupado)
+    }
+
     pub fn al_permiso(&self, f: impl Fn(vista::EventoPermiso) + 'static) {
         self.inner.al_permiso.replace(Some(Rc::new(f)));
     }
@@ -547,14 +552,12 @@ impl Centro {
         });
         let yo = self.clone();
         let caffeine = a.tocar(Parte::Fija, move || yo.alternar_caffeine());
-        let yo = self.clone();
-        let luz = a.tocar(Parte::Fija, move || yo.inner.luz.alternar());
         i.tarjetas.replace(vec![
             lista("󰈀", tr!("Red"), ListaId::Red),
             lista("󰂯", tr!("Bluetooth"), ListaId::Bluetooth),
             interruptor("󰂛", tr!("No molestar"), dnd),
             interruptor("󰅶", tr!("Caffeine"), caffeine),
-            interruptor("󰖔", tr!("Luz nocturna"), luz),
+            lista("󰖔", tr!("Luz nocturna"), ListaId::Luz),
             lista("󰾅", tr!("Energía"), ListaId::Energia),
             lista("󰊚", tr!("Cuotas de IA"), ListaId::Cuotas),
             lista("󰐥", tr!("Sesión"), ListaId::Sesion),
@@ -862,9 +865,24 @@ impl Centro {
         self.poner_tarjeta(CAFFEINE, &r, false);
     }
 
+    /// La tarjeta y su lista de tres modos, con la casilla en el puesto (como Energía).
     fn pintar_luz(&self) {
-        let r = resumen::luz(self.inner.luz.prendida());
+        let i = &self.inner;
+        let (modo, prendida) = (i.luz.modo(), i.luz.prendida());
+        let r = resumen::luz(modo, prendida, i.luz.proximo());
         self.poner_tarjeta(LUZ, &r, false);
+        let a = &i.acciones;
+        let p = Parte::Lista(ListaId::Luz);
+        a.soltar(p);
+        let ops = crate::luz::Modo::TODOS
+            .iter()
+            .map(|&m| {
+                let (glifo, nombre) = m.etiqueta();
+                let luz = i.luz.clone();
+                Opcion::new(glifo, nombre, Some(m == modo), a.tocar(p, move || luz.elegir(m)))
+            })
+            .collect();
+        self.mandar(Orden::Lista(ListaId::Luz, Contenido::Opciones(ops)));
     }
 
     fn alternar_caffeine(&self) {

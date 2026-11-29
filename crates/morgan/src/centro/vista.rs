@@ -15,6 +15,7 @@ pub enum ListaId {
     Red,
     Bluetooth,
     Energia,
+    Luz,
     Cuotas,
     Sesion,
     Salida,
