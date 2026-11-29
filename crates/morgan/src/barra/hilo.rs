@@ -541,6 +541,10 @@ impl Hilo {
             let wl = b.capa.wl_surface().clone();
             b.lamina
                 .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            // Lo que andaba pide un cuadro más: si la transición termina entre dos cuadros, el
+            // último dibujado quedaba casi al final (la bandeja plegada con 1 px a la vista, que
+            // dejaba asomar su raya y corría la flecha encima de ella).
+            b.lamina.sucio = anda;
         }
 
         if let Some(g) = &mut self.globo
