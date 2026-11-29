@@ -10,6 +10,10 @@
 //! que revisa los inhibidores (`recheckIdleInhibitorStatus`: abrir, cerrar o enfocar una
 //! ventana, la pantalla completa), haya inhibidor o no, y con las pantallas apagadas el
 //! bloqueo y la suspensión no llegaban nunca. Solo con un compositor de versión 1 se usan.
+//!
+//! Los inhibidores de Wayland (mpv, las reglas `idle_inhibit`) se ven con un pulso: una
+//! notificación que los respeta y otra de entrada, de 1 s las dos (`Idle::pulso`). La que
+//! respeta inhibidores solo sirve de señal: que Hyprland la reinicie la atrasa un segundo.
 
 use std::cell::RefCell;
 use std::os::fd::{AsFd, AsRawFd};
@@ -92,7 +96,7 @@ pub struct Notificador {
     notifier: ExtIdleNotifierV1,
     seat: wl_seat::WlSeat,
     activas: RefCell<Vec<ExtIdleNotificationV1>>,
-    de_entrada: RefCell<Vec<(Accion, ExtIdleNotificationV1)>>,
+    sueltas: RefCell<Vec<(Accion, ExtIdleNotificationV1)>>,
     al_evento: AlEvento,
     fuente: RefCell<Option<glib::SourceId>>,
 }
@@ -115,7 +119,7 @@ impl Notificador {
             notifier,
             seat,
             activas: RefCell::default(),
-            de_entrada: RefCell::default(),
+            sueltas: RefCell::default(),
             al_evento: Box::new(al_evento),
             fuente: RefCell::default(),
         });
@@ -187,21 +191,33 @@ impl Notificador {
 
     /// Una por acción: pedirla de nuevo la reemplaza y la cuenta vuelve a cero.
     pub fn pedir_entrada(&self, accion: Accion, ms: u32) {
-        if !self.con_entrada() {
-            return;
+        if self.con_entrada() {
+            self.pedir(accion, ms, false);
         }
+    }
+
+    /// Como `pedir_entrada`, pero la cuenta la frenan también los inhibidores de Wayland.
+    pub fn pedir_respetando(&self, accion: Accion, ms: u32) {
+        self.pedir(accion, ms, true);
+    }
+
+    fn pedir(&self, accion: Accion, ms: u32, respeta: bool) {
         self.soltar_entrada(accion);
-        let n = self
-            .notifier
-            .get_input_idle_notification(ms, &self.seat, &self.qh, accion);
-        self.de_entrada.borrow_mut().push((accion, n));
+        let n = if respeta {
+            self.notifier
+                .get_idle_notification(ms, &self.seat, &self.qh, accion)
+        } else {
+            self.notifier
+                .get_input_idle_notification(ms, &self.seat, &self.qh, accion)
+        };
+        self.sueltas.borrow_mut().push((accion, n));
         if let Err(e) = self.conn.flush() {
             eprintln!("morgan: idle: {e}");
         }
     }
 
     pub fn soltar_entrada(&self, accion: Accion) {
-        self.de_entrada.borrow_mut().retain(|(a, n)| {
+        self.sueltas.borrow_mut().retain(|(a, n)| {
             if *a == accion {
                 n.destroy();
             }

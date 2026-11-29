@@ -470,6 +470,8 @@ pub fn leer_clientes(clientes: &str, monitores: &str) -> Result<Vec<Cliente>, se
         contenido: String,
         #[serde(default)]
         pid: i64,
+        #[serde(default, rename = "inhibitingIdle")]
+        inhibe: bool,
     }
     let monitores: Vec<Monitor> = serde_json::from_str(monitores)?;
     Ok(serde_json::from_str::<Vec<C>>(clientes)?
@@ -494,6 +496,7 @@ pub fn leer_clientes(clientes: &str, monitores: &str) -> Result<Vec<Cliente>, se
             },
             historia: c.historia,
             pid: u32::try_from(c.pid).ok().filter(|p| *p > 1),
+            inhibe: c.inhibe,
         })
         .collect())
 }

@@ -93,6 +93,9 @@ pub struct Cliente {
     pub juego: bool,
     /// El proceso de la ventana, si el compositor lo sabe.
     pub pid: Option<u32>,
+    /// Frena el idle (`idle-inhibit` de Wayland o una regla), si el compositor lo dice: Hyprland
+    /// sí (`inhibitingIdle`), Umbriel no.
+    pub inhibe: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -181,6 +181,7 @@ fn main() -> ExitCode {
         greeter::iniciar(&config_path);
         tema.al_cambiar(|_, _, _| greeter::copiar());
         let compositor = Compositor::new();
+        compositor.al_salidas(|_| greeter::copiar_tarde());
         // La escala y el tamaño de las salidas (`pixeles`) siguen a las que se conectan.
         {
             let h = compositor.clone();
@@ -326,6 +327,7 @@ fn main() -> ExitCode {
                 dock,
                 bandeja,
                 privacidad,
+                idle: servicios.idle.clone(),
                 iconos_bandeja,
                 tele,
                 pedir: Rc::new(move |request| {

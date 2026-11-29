@@ -602,6 +602,7 @@ mod tests {
             historia: 0,
             juego: clase.starts_with("steam_app_"),
             pid: None,
+            inhibe: false,
         };
         let v = de_clientes(&[c("0x1", "kitty"), c("0x5", ""), c("0x6", "steam_app_1")]);
         assert_eq!(

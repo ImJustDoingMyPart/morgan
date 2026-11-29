@@ -38,6 +38,8 @@ pub struct Servicios {
     pub notificaciones: Notificaciones,
     pub bandeja: Bandeja,
     pub privacidad: Privacidad,
+    /// Quién frena el apagado y el bloqueo: la taza de caffeine entre los glifos de estado.
+    pub idle: crate::idle::Idle,
     pub iconos_bandeja: BTreeMap<String, String>,
     pub tele: String,
     pub tema: Tema,
@@ -124,6 +126,12 @@ impl Barra {
             if let Some(inner) = weak.upgrade() {
                 inner.privacidad();
                 inner.grabacion();
+            }
+        });
+        let weak = Rc::downgrade(&inner);
+        inner.s.idle.al_cambiar(move || {
+            if let Some(inner) = weak.upgrade() {
+                inner.privacidad();
             }
         });
         let weak = Rc::downgrade(&inner);
@@ -264,7 +272,12 @@ impl Inner {
         // De izquierda a derecha: la campana queda a la derecha y lo más cerca de ella es el
         // micrófono (después de la grabación, que va aparte).
         let tele = self.s.compositor.espacios().prendida(&self.s.tele) || muestra();
+        let mut quienes = self.s.idle.quienes();
+        if quienes.is_empty() && muestra() {
+            quienes.push("mpv".into());
+        }
         let glifos: Vec<_> = [
+            (!quienes.is_empty(), "󰅶"),
             (tele, "󰔂"),
             (e.pantalla || muestra(), "󰹑"),
             (!e.microfono.is_empty() || muestra(), "󰍬"),
@@ -279,6 +292,12 @@ impl Inner {
             }
             tooltip.push_str(tr!("TV prendida"));
         }
+        if !quienes.is_empty() {
+            if !tooltip.is_empty() {
+                tooltip.push('\n');
+            }
+            tooltip.push_str(&trf!("Sin apagar ni bloquear: {}", quienes.join(", ")));
+        }
         let _ = self.hilo.send(Orden::Privacidad { glifos, tooltip });
     }
 
@@ -291,7 +310,8 @@ impl Inner {
     }
 }
 
-/// `MORGAN_BARRA_MUESTRA`: todos los avisos prendidos (grabación, micrófono, pantalla y TV) sin
+/// `MORGAN_BARRA_MUESTRA`: todos los avisos prendidos (grabación, micrófono, pantalla, TV y la
+/// taza de lo que frena el idle) sin
 /// que nada grabe ni capture, para ver la barra en el peor caso.
 fn muestra() -> bool {
     static SI: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

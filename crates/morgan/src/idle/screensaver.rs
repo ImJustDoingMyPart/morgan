@@ -46,17 +46,35 @@ impl Tabla {
     pub fn cuantos(&self) -> usize {
         self.inhibidores.len()
     }
+
+    /// Las apps que inhiben, una vez cada una y en orden; una sin nombre, con el de su conexión.
+    pub fn apps(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .inhibidores
+            .values()
+            .map(|(e, a)| {
+                if a.trim().is_empty() {
+                    e.clone()
+                } else {
+                    a.trim().to_owned()
+                }
+            })
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
 }
 
 struct ScreenSaver {
     tabla: Arc<Mutex<Tabla>>,
-    aviso: async_channel::Sender<usize>,
+    aviso: async_channel::Sender<Vec<String>>,
 }
 
 impl ScreenSaver {
     async fn avisar(&self) {
-        let n = self.tabla.lock().expect("tabla").cuantos();
-        let _ = self.aviso.send(n).await;
+        let apps = self.tabla.lock().expect("tabla").apps();
+        let _ = self.aviso.send(apps).await;
     }
 }
 
@@ -95,7 +113,7 @@ impl ScreenSaver {
     }
 }
 
-pub async fn levantar(aviso: async_channel::Sender<usize>) -> zbus::Result<Connection> {
+pub async fn levantar(aviso: async_channel::Sender<Vec<String>>) -> zbus::Result<Connection> {
     let tabla = Arc::new(Mutex::new(Tabla::default()));
     let mut b = zbus::connection::Builder::session()?;
     for ruta in RUTAS {
@@ -124,14 +142,14 @@ pub async fn levantar(aviso: async_channel::Sender<usize>) -> zbus::Result<Conne
             if !nuevo.is_empty() {
                 continue;
             }
-            let n = {
+            let apps = {
                 let mut t = tabla.lock().expect("tabla");
                 let antes = t.cuantos();
                 t.sin_dueno(&nombre);
-                (t.cuantos() != antes).then(|| t.cuantos())
+                (t.cuantos() != antes).then(|| t.apps())
             };
-            if let Some(n) = n {
-                let _ = aviso.send(n).await;
+            if let Some(apps) = apps {
+                let _ = aviso.send(apps).await;
             }
         }
     });
@@ -172,6 +190,16 @@ mod tests {
         t.inhibir(":1.7", "mpv");
         t.sin_dueno(":1.5");
         assert_eq!(t.cuantos(), 1);
+    }
+
+    #[test]
+    fn apps_sin_repetir() {
+        let mut t = Tabla::default();
+        t.inhibir(":1.5", "firefox");
+        t.inhibir(":1.5", "firefox");
+        t.inhibir(":1.9", " ");
+        t.inhibir(":1.7", "Steam");
+        assert_eq!(t.apps(), [":1.9", "Steam", "firefox"]);
     }
 
     #[test]

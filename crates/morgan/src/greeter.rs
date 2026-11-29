@@ -1,14 +1,15 @@
 //! Las copias para el greeter (`morgan-greet`), que corre como el usuario `greeter` y no
-//! puede leer el home: el tema, el fondo del bloqueo y lo que el bloqueo lee de la config
-//! (`[lock]` y `[appearance] shadow`), en `/var/lib/morgan-greet/usuarios/<cuenta>/`. Así el
-//! inicio de sesión se ve como el bloqueo.
+//! puede leer el home: el tema, el fondo del bloqueo, lo que el bloqueo lee de la config
+//! (`[lock]` y `[appearance] shadow`) y los monitores como están en la sesión
+//! (`morgan_ipc::monitores`), en `/var/lib/morgan-greet/usuarios/<cuenta>/`. Así el inicio de
+//! sesión se ve como el bloqueo, en las mismas pantallas.
 //!
 //! La carpeta la crea `morgan greet install`, con sticky bit (como `/tmp`): cada cuenta
 //! escribe la suya y nadie la de otro, y el greeter solo usa los archivos cuyo dueño es esa
 //! cuenta. Sin la carpeta (greeter no instalado), no se hace nada.
 //!
-//! Se copia al arrancar, al cambiar el tema, al guardar la config y al cambiar el fondo; en
-//! otro hilo, y de a una copia a la vez.
+//! Se copia al arrancar, al cambiar el tema, al guardar la config, al cambiar el fondo y al
+//! cambiar los monitores; en otro hilo, y de a una copia a la vez.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -58,7 +59,55 @@ fn sincronizar(base: &Path, config: &Path) -> Result<(), String> {
     }
     let texto = std::fs::read_to_string(config).unwrap_or_default();
     escribir(&dir.join("bloqueo.toml"), bloqueo(&texto).as_bytes())?;
+    if let Some(m) = monitores() {
+        escribir(
+            &dir.join(morgan_ipc::monitores::ARCHIVO),
+            m.a_toml().as_bytes(),
+        )?;
+    }
     Ok(())
+}
+
+/// Los de la sesión, del compositor (`hyprctl` solo en Hyprland). `None` si no se pudo leer:
+/// queda la copia anterior.
+fn monitores() -> Option<morgan_ipc::monitores::Monitores> {
+    use crate::menu::monitores::{de_json, de_json_umbriel};
+    use morgan_ipc::compositor::{Tipo, actual};
+    let (cmd, leer): (&[&str], fn(&str) -> Vec<_>) = match actual() {
+        Tipo::Umbriel => (&["umbriel", "outputs", "--json"], de_json_umbriel),
+        Tipo::Hyprland => (&["hyprctl", "-j", "monitors", "all"], de_json),
+        _ => return None,
+    };
+    let salida = std::process::Command::new(cmd[0])
+        .args(&cmd[1..])
+        .output()
+        .ok()?;
+    let salidas = leer(&String::from_utf8_lossy(&salida.stdout));
+    (!salidas.is_empty()).then(|| de_salidas(&salidas))
+}
+
+fn de_salidas(v: &[crate::menu::monitores::Salida]) -> morgan_ipc::monitores::Monitores {
+    morgan_ipc::monitores::Monitores {
+        lista: v
+            .iter()
+            .map(|s| morgan_ipc::monitores::Monitor {
+                nombre: s.nombre.clone(),
+                apagado: s.apagada,
+                ancho: s.ancho,
+                alto: s.alto,
+                hz: s.hz,
+                escala: s.escala,
+                x: s.x,
+                y: s.y,
+                rotacion: s.rotacion,
+            })
+            .collect(),
+    }
+}
+
+/// Después de que el compositor aplicó un cambio de monitores (una recarga tarda).
+pub fn copiar_tarde() {
+    glib::timeout_add_local_once(std::time::Duration::from_secs(2), copiar);
 }
 
 /// Solo lo que lee el bloqueo; el resto de la config no sale del home.

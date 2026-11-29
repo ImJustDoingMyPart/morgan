@@ -77,12 +77,14 @@ impl Logind {
         Ok(fd.into())
     }
 
-    pub async fn idle_inhibido(&self) -> zbus::Result<bool> {
-        let v: String = manager(&self.conn)
+    /// Quiénes tienen un inhibidor `block` de `idle` (`systemd-inhibit --what=idle`). Uno de
+    /// `sleep` solo no cuenta: frena la suspensión, no el apagado ni el bloqueo.
+    pub async fn inhibidores_idle(&self) -> zbus::Result<Vec<String>> {
+        let v: Vec<(String, String, String, String, u32, u32)> = manager(&self.conn)
             .await?
-            .get_property("BlockInhibited")
+            .call("ListInhibitors", &())
             .await?;
-        Ok(inhibe_idle(&v))
+        Ok(de_idle(&v))
     }
 
     pub async fn al_lock(&self, f: impl Fn()) -> zbus::Result<()> {
@@ -132,6 +134,23 @@ pub fn inhibe_idle(block: &str) -> bool {
     block.split(':').any(|w| w == "idle")
 }
 
+fn de_idle(lista: &[(String, String, String, String, u32, u32)]) -> Vec<String> {
+    let mut v: Vec<String> = lista
+        .iter()
+        .filter(|(que, _, _, modo, _, _)| inhibe_idle(que) && modo == "block")
+        .map(|(_, quien, _, _, _, pid)| {
+            if quien.trim().is_empty() {
+                pid.to_string()
+            } else {
+                quien.trim().to_owned()
+            }
+        })
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,5 +162,27 @@ mod tests {
         assert!(inhibe_idle("sleep:idle:handle-lid-switch"));
         assert!(!inhibe_idle("sleep:handle-power-key"));
         assert!(!inhibe_idle("idlex"));
+    }
+
+    #[test]
+    fn solo_block_de_idle() {
+        let f = |que: &str, quien: &str, modo: &str, pid| {
+            (
+                que.to_owned(),
+                quien.to_owned(),
+                String::new(),
+                modo.to_owned(),
+                1000,
+                pid,
+            )
+        };
+        let l = [
+            f("sleep", "morgan", "delay", 1),
+            f("sleep", "backup", "block", 2),
+            f("idle:sleep", "Steam", "block", 3),
+            f("idle", "", "block", 44),
+            f("idle", "algo", "delay", 5),
+        ];
+        assert_eq!(de_idle(&l), ["44", "Steam"]);
     }
 }

@@ -611,7 +611,9 @@ impl Menu {
             r.poner(salida, campo);
         }
         r.guardar(&ruta)?;
-        self.escribir_compositor(None).await
+        self.escribir_compositor(None).await?;
+        crate::greeter::copiar_tarde();
+        Ok(())
     }
 
     /// Lo de los archivos vuelve con la recarga: la prueba no se guardó en ninguno. En Umbriel,
@@ -637,7 +639,9 @@ impl Menu {
         if matches!(campo, monitores::Campo::Apodo(_)) {
             return Ok(());
         }
-        self.escribir_compositor(None).await
+        self.escribir_compositor(None).await?;
+        crate::greeter::copiar_tarde();
+        Ok(())
     }
 
     /// Lo cambiado desde Escritorio, del compositor de la sesión: las claves de uno no valen

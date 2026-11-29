@@ -673,6 +673,9 @@ pub struct Idle {
     #[serde(deserialize_with = "minutos")]
     #[serde(rename = "suspend")]
     pub suspender: u32,
+    /// Un fundido a negro de 2 s antes de apagar y de bloquear; una tecla lo cancela.
+    #[serde(rename = "fade")]
+    pub fundido: bool,
 }
 
 impl Default for Idle {
@@ -681,6 +684,7 @@ impl Default for Idle {
             apagar: 10,
             bloquear: 20,
             suspender: 60,
+            fundido: true,
         }
     }
 }

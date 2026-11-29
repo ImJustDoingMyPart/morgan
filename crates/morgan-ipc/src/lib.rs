@@ -6,6 +6,7 @@ extern crate morgan_idioma;
 pub mod bloqueo;
 pub mod compositor;
 pub mod hyprland;
+pub mod monitores;
 pub mod umbriel;
 
 use std::ffi::OsString;

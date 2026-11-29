@@ -1045,3 +1045,11 @@
 "morgan y las apps · {}" = "morgan and the apps · {}"
 "Formatos" = "Formats"
 "fecha, hora, números y moneda · {}" = "date, time, numbers and currency · {}"
+
+# idle/mod.rs y barra/mod.rs (quién frena el idle)
+"Una ventana" = "A window"
+"Sin apagar ni bloquear: {}" = "Not turning off or locking: {}"
+
+# menu/arbol.rs (fundido antes del idle)
+"Fundido antes" = "Fade first"
+"la pantalla se oscurece 2 s antes de apagarse o bloquearse; una tecla lo cancela" = "the screen fades for 2 s before turning off or locking; a key cancels it"

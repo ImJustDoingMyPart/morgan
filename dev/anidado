@@ -48,6 +48,12 @@ parar() {
 
 case "${1:-}" in
 arrancar)
+    # Dentro de Umbriel no arranca: Hyprland (aquamarine) pide wl_compositor versión 6 y Umbriel
+    # da la 5, y sin ventana intenta tomar la placa de video, que es de Umbriel (2026-11-29).
+    if [[ ${XDG_CURRENT_DESKTOP:-} != Hyprland ]]; then
+        echo "anidado: solo desde una sesión de Hyprland; en $XDG_CURRENT_DESKTOP, dev/umbriel" >&2
+        exit 1
+    fi
     mkdir -p "$estado"
     if [[ -s $firma_archivo ]] && hyprctl -i "$(cat "$firma_archivo")" version >/dev/null 2>&1; then
         echo "anidado: ya está corriendo ($(cat "$firma_archivo"))" >&2; exit 1

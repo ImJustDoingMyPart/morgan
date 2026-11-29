@@ -1590,6 +1590,7 @@ dependencies = [
  "morgan-idioma",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

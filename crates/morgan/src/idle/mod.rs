@@ -3,10 +3,17 @@
 //!
 //! Con `MORGAN_SIN_LOGIND=1` (un Hyprland anidado, cuyo bus del sistema es el de verdad) no se
 //! toca logind.
+//!
+//! Frenan los tiempos: caffeine, `org.freedesktop.ScreenSaver` (navegadores, SDL), el `idle` de
+//! logind y los inhibidores de Wayland (mpv, las reglas `idle_inhibit`), que se ven con el pulso
+//! (`wayland.rs`). `quienes` dice cuáles, para la barra.
+//!
+//! Antes de apagar y de bloquear, un fundido a negro (`velo.rs`); cualquier tecla lo cancela.
 
 mod logind;
 mod screensaver;
 mod unidad;
+mod velo;
 mod wayland;
 
 use std::cell::{Cell, RefCell};
@@ -14,11 +21,13 @@ use std::os::fd::OwnedFd;
 use std::rc::Rc;
 use std::time::Duration;
 
+use velo::Velo;
+
 use zbus::Proxy;
 use zbus::zvariant::OwnedObjectPath;
 
-use crate::config;
 use crate::compositor::Compositor;
+use crate::config;
 use crate::osd::Aviso;
 use logind::Logind;
 use unidad::Unidad;
@@ -33,6 +42,10 @@ pub enum Accion {
     Despertar,
     /// De entrada, con la sesión bloqueada: apaga lo que prendió una tecla y quedó ahí.
     Bloqueada,
+    /// El pulso, la mitad que respetan los inhibidores de Wayland.
+    Pulso,
+    /// El pulso, la mitad de entrada.
+    PulsoEntrada,
 }
 
 /// logind espera como mucho `InhibitDelayMaxSec` (5 s); morgan suelta antes para no llegar
@@ -45,10 +58,35 @@ const DESPERTAR_MS: u32 = 100;
 /// Como GNOME: bloqueada, las pantallas se apagan tras 30 s sin tocar nada.
 const APAGAR_BLOQUEADA_MS: u32 = 30_000;
 
+/// Las dos mitades del pulso. Un inhibidor de Wayland es la de entrada inactiva y la otra no.
+const PULSO_MS: u32 = 1000;
+
+/// Cuánto tiene que durar esa señal para creerla: Hyprland reinicia la mitad que respeta
+/// inhibidores con cada foco, y la vuelve a ver inactiva un `PULSO_MS` después.
+const PULSO_FIRME: Duration = Duration::from_millis(1500);
+
+/// Firefox suelta su inhibidor de D-Bus y lo vuelve a tomar cada minuto durante un video, con
+/// huecos de 370 a 660 ms (medidos por Noctalia): un hueco así no cuenta como soltarlo.
+const SOLTAR_DBUS: Duration = Duration::from_secs(1);
+
+/// Lo que dura el fundido a negro antes de apagar o bloquear (Noctalia: 2 s).
+const FUNDIDO: Duration = Duration::from_secs(2);
+
+/// Con el velo negro y el bloqueo pedido, cuánto se espera a que logind diga que está bloqueada
+/// antes de sacar el velo igual: nunca queda una pantalla negra que no sea el bloqueo.
+const VELO_SIN_BLOQUEO: Duration = Duration::from_secs(5);
+
+/// Con fundido, apagar y bloquear se avisan `FUNDIDO` antes (como mínimo a 1 s): el tiempo
+/// elegido es cuando la pantalla queda negra.
 pub fn tiempos(c: &config::Idle, inhibido: bool) -> Vec<(Accion, u32)> {
     if inhibido {
         return Vec::new();
     }
+    let antes = if c.fundido {
+        FUNDIDO.as_millis() as u32
+    } else {
+        0
+    };
     [
         (Accion::Apagar, c.apagar),
         (Accion::Bloquear, c.bloquear),
@@ -56,8 +94,29 @@ pub fn tiempos(c: &config::Idle, inhibido: bool) -> Vec<(Accion, u32)> {
     ]
     .into_iter()
     .filter(|&(_, min)| min > 0)
-    .map(|(a, min)| (a, min * 60_000))
+    .map(|(a, min)| {
+        let ms = min * 60_000;
+        match a {
+            Accion::Apagar | Accion::Bloquear => (a, ms.saturating_sub(antes).max(1000)),
+            _ => (a, ms),
+        }
+    })
     .collect()
+}
+
+/// Quiénes frenan el idle, sin repetir, en el orden en que se muestran: caffeine primero (es
+/// del usuario), después las apps.
+pub fn juntar(caffeine: bool, grupos: &[&[String]]) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    if caffeine {
+        v.push(tr!("Caffeine").to_owned());
+    }
+    for n in grupos.iter().flat_map(|g| g.iter()) {
+        if !v.iter().any(|x| x.eq_ignore_ascii_case(n)) {
+            v.push(n.clone());
+        }
+    }
+    v
 }
 
 pub fn aviso_caffeine(activo: bool) -> Aviso {
@@ -79,8 +138,20 @@ struct Inner {
     compositor: Compositor,
     activo: Cell<bool>,
     caffeine: Cell<bool>,
-    dbus: Cell<usize>,
-    logind_inhibe: Cell<bool>,
+    dbus: RefCell<Vec<String>>,
+    soltar_dbus: RefCell<Option<glib::SourceId>>,
+    logind_inhibe: RefCell<Vec<String>>,
+    /// Hay un inhibidor de Wayland (el pulso lo dice).
+    wayland: Cell<bool>,
+    /// Las ventanas que lo tienen, si el compositor lo sabe.
+    ventanas: RefCell<Vec<String>>,
+    pulso: Cell<bool>,
+    pulso_entrada: Cell<bool>,
+    pulso_firme: RefCell<Option<glib::SourceId>>,
+    velo: RefCell<Option<Rc<Velo>>>,
+    /// Lo que se hace al llegar a negro; vacío, el fundido ya terminó (o no hay).
+    fundiendo: RefCell<Vec<Accion>>,
+    fin_fundido: RefCell<Option<glib::SourceId>>,
     apagadas: Cell<bool>,
     bloqueada: Cell<bool>,
     notificador: RefCell<Option<Rc<Notificador>>>,
@@ -100,8 +171,17 @@ impl Idle {
                 compositor,
                 activo: Cell::new(false),
                 caffeine: Cell::new(false),
-                dbus: Cell::new(0),
-                logind_inhibe: Cell::new(false),
+                dbus: RefCell::default(),
+                soltar_dbus: RefCell::default(),
+                logind_inhibe: RefCell::default(),
+                wayland: Cell::new(false),
+                ventanas: RefCell::default(),
+                pulso: Cell::new(false),
+                pulso_entrada: Cell::new(false),
+                pulso_firme: RefCell::default(),
+                velo: RefCell::default(),
+                fundiendo: RefCell::default(),
+                fin_fundido: RefCell::default(),
                 apagadas: Cell::new(false),
                 bloqueada: Cell::new(false),
                 notificador: RefCell::default(),
@@ -147,10 +227,31 @@ impl Idle {
                 self.prender();
             }
             self.recalcular();
-            let oyentes = self.inner.oyentes.borrow().clone();
-            for f in oyentes {
-                f();
-            }
+            self.avisar();
+        }
+    }
+
+    /// Quiénes frenan ahora el apagado y el bloqueo (vacío: nadie). Un inhibidor de Wayland
+    /// sin ventana conocida (Umbriel no dice cuál) es «una ventana».
+    pub fn quienes(&self) -> Vec<String> {
+        let i = &self.inner;
+        let ventanas = i.ventanas.borrow();
+        let generica = [tr!("Una ventana").to_owned()];
+        let wayland: &[String] = match (i.wayland.get(), ventanas.is_empty()) {
+            (false, _) => &[],
+            (true, true) => &generica,
+            (true, false) => &ventanas,
+        };
+        juntar(
+            i.caffeine.get(),
+            &[&i.dbus.borrow(), &i.logind_inhibe.borrow(), wayland],
+        )
+    }
+
+    fn avisar(&self) {
+        let oyentes = self.inner.oyentes.borrow().clone();
+        for f in oyentes {
+            f();
         }
     }
 
@@ -192,25 +293,61 @@ impl Idle {
         if std::env::var_os("MORGAN_SIN_LOGIND").is_none_or(|v| v.is_empty()) {
             self.conectar_logind();
         }
-        self.recalcular();
-        for f in self.inner.oyentes.borrow().clone() {
-            f();
+        // Con un compositor de versión 1 los tiempos ya respetan los inhibidores de Wayland.
+        if let Some(n) = self.inner.notificador.borrow().as_ref()
+            && n.con_entrada()
+        {
+            n.pedir_respetando(Accion::Pulso, PULSO_MS);
+            n.pedir_entrada(Accion::PulsoEntrada, PULSO_MS);
         }
-        while let Ok(n) = rx.recv().await {
-            if self.inner.dbus.replace(n) != n {
-                self.recalcular();
-            }
+        self.recalcular();
+        self.avisar();
+        while let Ok(apps) = rx.recv().await {
+            self.dbus(apps);
+        }
+    }
+
+    /// Una app que suelta su inhibidor y lo retoma enseguida no reinicia la cuenta (`SOLTAR_DBUS`).
+    fn dbus(&self, apps: Vec<String>) {
+        if let Some(id) = self.inner.soltar_dbus.take() {
+            id.remove();
+        }
+        if apps.is_empty() && !self.inner.dbus.borrow().is_empty() {
+            let yo = self.clone();
+            let id = glib::timeout_add_local_once(SOLTAR_DBUS, move || {
+                yo.inner.soltar_dbus.take();
+                yo.poner_dbus(Vec::new());
+            });
+            self.inner.soltar_dbus.replace(Some(id));
+            return;
+        }
+        self.poner_dbus(apps);
+    }
+
+    fn poner_dbus(&self, apps: Vec<String>) {
+        let antes = self.inner.dbus.replace(apps);
+        let ahora = self.inner.dbus.borrow().clone();
+        if antes.is_empty() != ahora.is_empty() {
+            self.recalcular();
+        }
+        if antes != ahora {
+            self.avisar();
         }
     }
 
     fn inhibido(&self) -> bool {
         let i = &self.inner;
-        i.caffeine.get() || i.dbus.get() > 0 || i.logind_inhibe.get()
+        i.caffeine.get()
+            || !i.dbus.borrow().is_empty()
+            || !i.logind_inhibe.borrow().is_empty()
+            || i.wayland.get()
     }
 
     /// Un inhibidor nuevo frena la cuenta pero no prende unas pantallas ya apagadas: eso es
-    /// solo de la entrada (`Despertar`).
+    /// solo de la entrada (`Despertar`). Un fundido a mitad de camino se cancela (un video que
+    /// arranca no se tapa).
     fn recalcular(&self) {
+        self.cancelar_fundido();
         if let Some(n) = self.inner.notificador.borrow().as_ref() {
             n.poner(&tiempos(&self.inner.config.borrow(), self.inhibido()));
         }
@@ -218,13 +355,153 @@ impl Idle {
 
     fn evento(&self, accion: Accion, inactivo: bool) {
         match (accion, inactivo) {
-            (Accion::Apagar | Accion::Bloqueada, true) => self.apagar(),
-            // Sin notificaciones de entrada, el `resumed` es lo único que hay.
-            (Accion::Apagar, false) if !self.con_entrada() => self.prender(),
+            (Accion::Apagar | Accion::Bloquear, true) => self.fundir(accion),
+            (Accion::Bloqueada, true) => self.apagar(),
+            // La entrada volvió: el fundido se cancela, y el velo que quedó también se va.
+            (Accion::Apagar | Accion::Bloquear, false) => {
+                self.cancelar_fundido();
+                if !self.inner.apagadas.get() {
+                    self.inner.velo.take();
+                }
+                // Sin notificaciones de entrada, el `resumed` es lo único que hay.
+                if accion == Accion::Apagar && !self.con_entrada() {
+                    self.prender();
+                }
+            }
             (Accion::Despertar, false) => self.prender(),
-            (Accion::Bloquear, true) => self.bloquear(),
             (Accion::Suspender, true) => self.suspender_por_idle(),
+            (Accion::Pulso, si) => {
+                self.inner.pulso.set(si);
+                if si {
+                    self.cambio_pulso();
+                    self.poner_wayland(false);
+                } else if self.inner.pulso_entrada.get() {
+                    self.cambio_pulso();
+                    self.vigilar_pulso();
+                }
+            }
+            (Accion::PulsoEntrada, si) => {
+                self.inner.pulso_entrada.set(si);
+                self.cambio_pulso();
+                if si && !self.inner.pulso.get() {
+                    self.vigilar_pulso();
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// Cualquier cambio del pulso suelta la espera que había.
+    fn cambio_pulso(&self) {
+        if let Some(id) = self.inner.pulso_firme.take() {
+            id.remove();
+        }
+    }
+
+    /// Sin entrada y con la mitad que respeta inhibidores activa: si sigue así `PULSO_FIRME`,
+    /// hay un inhibidor de Wayland. Con entrada, el estado queda como estaba: moverse mientras
+    /// mpv reproduce no lo suelta (lo suelta solo `Pulso` inactivo, que dice que no hay ninguno).
+    fn vigilar_pulso(&self) {
+        let yo = self.clone();
+        let id = glib::timeout_add_local_once(PULSO_FIRME, move || {
+            yo.inner.pulso_firme.take();
+            if yo.inner.pulso_entrada.get() && !yo.inner.pulso.get() {
+                yo.poner_wayland(true);
+            }
+        });
+        self.inner.pulso_firme.replace(Some(id));
+    }
+
+    fn poner_wayland(&self, si: bool) {
+        if self.inner.wayland.replace(si) == si {
+            return;
+        }
+        eprintln!(
+            "morgan: idle: inhibidor de Wayland {}",
+            if si { "puesto" } else { "suelto" } // no-tr
+        );
+        self.inner.ventanas.borrow_mut().clear();
+        self.recalcular();
+        self.avisar();
+        if si {
+            let yo = self.clone();
+            glib::MainContext::default().spawn_local(async move {
+                let v: Vec<String> = yo
+                    .inner
+                    .compositor
+                    .clientes()
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|c| c.inhibe && !c.clase.is_empty())
+                    .map(|c| c.clase)
+                    .collect();
+                if yo.inner.wayland.get() && !v.is_empty() {
+                    *yo.inner.ventanas.borrow_mut() = v;
+                    yo.avisar();
+                }
+            });
+        }
+    }
+
+    /// Con las pantallas ya apagadas, o sin fundido, se actúa en el momento. Un segundo tiempo
+    /// que se cumple mientras funde se suma a lo que se hace al llegar a negro.
+    fn fundir(&self, accion: Accion) {
+        let i = &self.inner;
+        if !i.fundiendo.borrow().is_empty() {
+            i.fundiendo.borrow_mut().push(accion);
+            return;
+        }
+        if !i.config.borrow().fundido || i.apagadas.get() || i.velo.borrow().is_some() {
+            return self.actuar(accion);
+        }
+        match Velo::abrir(FUNDIDO) {
+            Ok(v) => {
+                i.velo.replace(Some(v));
+            }
+            Err(e) => {
+                eprintln!("morgan: idle: sin fundido: {e}");
+                return self.actuar(accion);
+            }
+        }
+        i.fundiendo.borrow_mut().push(accion);
+        let yo = self.clone();
+        let id = glib::timeout_add_local_once(FUNDIDO, move || {
+            yo.inner.fin_fundido.take();
+            let acciones = std::mem::take(&mut *yo.inner.fundiendo.borrow_mut());
+            for a in acciones {
+                yo.actuar(a);
+            }
+        });
+        i.fin_fundido.replace(Some(id));
+    }
+
+    fn actuar(&self, accion: Accion) {
+        match accion {
+            Accion::Apagar => self.apagar(),
+            Accion::Bloquear => {
+                self.bloquear();
+                // El velo se va cuando la sesión queda bloqueada (`releer_bloqueo`); si eso no
+                // llega, igual.
+                if self.inner.velo.borrow().is_some() {
+                    let yo = self.clone();
+                    glib::timeout_add_local_once(VELO_SIN_BLOQUEO, move || {
+                        if !yo.inner.apagadas.get() && yo.inner.fundiendo.borrow().is_empty() {
+                            yo.inner.velo.take();
+                        }
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn cancelar_fundido(&self) {
+        let i = &self.inner;
+        if let Some(id) = i.fin_fundido.take() {
+            id.remove();
+            i.fundiendo.borrow_mut().clear();
+            i.velo.take();
         }
     }
 
@@ -245,6 +522,7 @@ impl Idle {
     }
 
     fn prender(&self) {
+        self.inner.velo.take();
         if let Some(n) = self.inner.notificador.borrow().as_ref() {
             n.soltar_entrada(Accion::Despertar);
         }
@@ -359,9 +637,20 @@ impl Idle {
         let Some(l) = self.inner.logind.borrow().clone() else {
             return;
         };
-        let si = l.idle_inhibido().await.unwrap_or(false);
-        if self.inner.logind_inhibe.replace(si) != si {
+        let v = match l.inhibidores_idle().await {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("morgan: idle: ListInhibitors: {e}");
+                return;
+            }
+        };
+        let antes = self.inner.logind_inhibe.replace(v);
+        let ahora = self.inner.logind_inhibe.borrow().clone();
+        if antes.is_empty() != ahora.is_empty() {
             self.recalcular();
+        }
+        if antes != ahora {
+            self.avisar();
         }
     }
 
@@ -448,6 +737,9 @@ impl Idle {
         if self.inner.bloqueada.replace(si) == si {
             return;
         }
+        if si {
+            self.inner.velo.take();
+        }
         if let Some(n) = self.inner.notificador.borrow().as_ref() {
             if si {
                 n.pedir_entrada(Accion::Bloqueada, APAGAR_BLOQUEADA_MS);
@@ -509,11 +801,28 @@ mod tests {
         assert_eq!(
             t,
             [
-                (Accion::Apagar, 600_000),
-                (Accion::Bloquear, 1_200_000),
+                (Accion::Apagar, 598_000),
+                (Accion::Bloquear, 1_198_000),
                 (Accion::Suspender, 3_600_000)
-            ]
+            ],
+            "apagar y bloquear, el fundido antes"
         );
+        let sin = config::Idle {
+            fundido: false,
+            ..Default::default()
+        };
+        assert_eq!(tiempos(&sin, false)[0], (Accion::Apagar, 600_000));
+    }
+
+    #[test]
+    fn quienes_sin_repetir_y_caffeine_primero() {
+        let dbus = ["firefox".to_owned()];
+        let logind = ["Steam".to_owned(), "Firefox".to_owned()];
+        assert_eq!(
+            juntar(true, &[&dbus, &logind]),
+            ["Caffeine", "firefox", "Steam"]
+        );
+        assert!(juntar(false, &[&[], &[]]).is_empty());
     }
 
     #[test]
@@ -533,6 +842,7 @@ mod tests {
             apagar: 0,
             bloquear: 5,
             suspender: 0,
+            fundido: false,
         };
         assert_eq!(tiempos(&c, false), [(Accion::Bloquear, 300_000)]);
         let c = config::Idle { suspender: 60, ..c };

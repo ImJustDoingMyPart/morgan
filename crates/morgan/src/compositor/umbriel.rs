@@ -244,6 +244,7 @@ impl Estado {
                         .map_or(i32::MAX, |i| i as i32),
                     juego: super::es_juego(&v.app_id, &v.content_type, None, |_| false),
                     pid: v.pid.and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1),
+                    inhibe: false,
                 })
             })
             .collect()

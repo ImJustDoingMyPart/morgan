@@ -99,11 +99,19 @@ fn lanzar(compositor: Option<String>) -> ExitCode {
         &std::fs::read_to_string("/etc/X11/xorg.conf.d/00-keyboard.conf").unwrap_or_default(),
     );
     let pantalla = [exe.to_string_lossy().into_owned(), "pantalla".to_owned()];
+    // Los monitores, como los tiene la cuenta con la que se empieza.
+    let usuarios = greeter::usuarios(&std::fs::read_to_string("/etc/passwd").unwrap_or_default());
+    let monitores = greeter::de_entrada(&usuarios, &Recuerdo::leer())
+        .map(|u| greeter::monitores_de(u, Path::new(BASE), greeter::enchufado))
+        .unwrap_or_default();
     let (archivo, config) = match compositor.as_str() {
-        "umbriel" => ("umbriel.toml", greeter::config_umbriel(&teclado)),
+        "umbriel" => (
+            "umbriel.toml",
+            greeter::config_umbriel(&teclado, &monitores),
+        ),
         _ => (
             "hyprland.lua",
-            greeter::config_hyprland(&pantalla, &teclado),
+            greeter::config_hyprland(&pantalla, &teclado, &monitores),
         ),
     };
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -560,7 +568,12 @@ fn pantalla(demo: bool) -> ExitCode {
         }
     };
     if morgan_ipc::compositor::actual() == morgan_ipc::compositor::Tipo::Umbriel {
-        greeter::poner_modos_umbriel();
+        let copiados: Vec<String> =
+            greeter::monitores_de(&usuarios[u], Path::new(BASE), greeter::enchufado)
+                .into_iter()
+                .map(|m| m.nombre)
+                .collect();
+        greeter::poner_modos_umbriel(&copiados);
     }
     // Los colores y el fondo, los de la cuenta con la que se empieza.
     let rutas = greeter::rutas_de(&usuarios[u], Path::new(BASE));

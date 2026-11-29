@@ -10,6 +10,7 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use morgan_ipc::monitores::{self, Monitor, Monitores};
 use serde::{Deserialize, Serialize};
 
 use crate::perfil::Rutas;
@@ -240,6 +241,97 @@ pub fn rutas_de(u: &Usuario, base: &Path) -> Rutas {
     }
 }
 
+/// La cuenta con la que se empieza: la recordada o la primera.
+pub fn de_entrada<'a>(usuarios: &'a [Usuario], r: &Recuerdo) -> Option<&'a Usuario> {
+    r.usuario
+        .as_ref()
+        .and_then(|n| usuarios.iter().find(|u| &u.nombre == n))
+        .or_else(|| usuarios.first())
+}
+
+/// Los monitores como los tiene esa cuenta en su sesión (la copia de morgan, con la misma regla
+/// de dueño que las otras), filtrados por lo enchufado ahora (`Monitores::para`).
+pub fn monitores_de(u: &Usuario, base: &Path, conectado: impl Fn(&str) -> bool) -> Vec<Monitor> {
+    let p = base
+        .join("usuarios")
+        .join(&u.nombre)
+        .join(monitores::ARCHIVO);
+    match std::fs::symlink_metadata(&p) {
+        Ok(m) if m.is_file() && m.uid() == u.uid => {
+            Monitores::de_toml(&std::fs::read_to_string(&p).unwrap_or_default()).para(conectado)
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Si el conector está enchufado, según el kernel (`/sys/class/drm/card1-DP-3/status`): el
+/// compositor todavía no arrancó.
+pub fn enchufado(nombre: &str) -> bool {
+    let fin = format!("-{nombre}");
+    std::fs::read_dir("/sys/class/drm").is_ok_and(|d| {
+        d.flatten().any(|e| {
+            e.file_name().to_string_lossy().ends_with(&fin)
+                && std::fs::read_to_string(e.path().join("status"))
+                    .is_ok_and(|s| s.trim() == "connected")
+        })
+    })
+}
+
+/// `hl.monitor` de cada uno, después de la regla general: Hyprland junta las reglas y la del
+/// conector gana.
+fn monitores_hyprland(m: &[Monitor]) -> String {
+    m.iter()
+        .map(|m| {
+            if m.apagado {
+                let n = &m.nombre;
+                format!("hl.monitor({{ output = {n:?}, disabled = true }})\n") // no-tr
+            } else {
+                format!(
+                    "hl.monitor({{ output = {:?}, mode = {:?}, position = \"{}x{}\", scale = {}, transform = {} }})\n", // no-tr
+                    m.nombre,
+                    m.modo(),
+                    m.x,
+                    m.y,
+                    m.escala,
+                    m.rotacion % 4
+                )
+            }
+        })
+        .collect()
+}
+
+/// `[output."DP-3"]` de cada uno, con las claves que escribe `umbriel_cfg.rs` de morgan.
+fn monitores_umbriel(m: &[Monitor]) -> String {
+    let mut out = toml::Table::new();
+    for m in m {
+        let mut t = toml::Table::new();
+        if m.apagado {
+            t.insert("enabled".into(), false.into()); // no-tr
+        } else {
+            t.insert("mode".into(), m.modo().into()); // no-tr
+            t.insert(
+                "position".into(),
+                vec![i64::from(m.x), i64::from(m.y)].into(),
+            ); // no-tr
+            t.insert("scale".into(), m.escala.into()); // no-tr
+            let g = match m.rotacion % 4 {
+                1 => "90",     // no-tr
+                2 => "180",    // no-tr
+                3 => "270",    // no-tr
+                _ => "normal", // no-tr
+            };
+            t.insert("transform".into(), g.into()); // no-tr
+        }
+        out.insert(m.nombre.clone(), t.into());
+    }
+    if out.is_empty() {
+        return String::new();
+    }
+    let mut raiz = toml::Table::new();
+    raiz.insert("output".into(), out.into()); // no-tr
+    format!("\n{}", toml::to_string(&raiz).unwrap_or_default())
+}
+
 /// El teclado del sistema, de lo que escribe `localectl set-x11-keymap`.
 #[derive(Debug, Default, PartialEq)]
 pub struct Teclado {
@@ -282,16 +374,18 @@ fn lua(s: &str) -> String {
 
 /// La config del Hyprland del greeter: todas las salidas, sin logo ni fondo de Hyprland, el
 /// teclado del sistema, y la pantalla al arrancar; cuando la pantalla termina, Hyprland sale.
+/// Los monitores que la cuenta tiene en su sesión van como los tiene (`monitores_de`); el
+/// resto, con la regla general.
 /// Las claves salen de `hl.meta.lua` de Hyprland 0.57. `highrr` no está ahí: sale del fuente
 /// de 0.57.1 (`config/shared/monitor/Parser.cpp`, que también lee `hl.monitor`): la frecuencia
 /// más alta de cada salida y, entre esas, la mayor resolución. Con `preferred` el monitor
 /// elige, y uno de 300 Hz suele pedir 60.
-pub fn config_hyprland(pantalla: &[String], t: &Teclado) -> String {
+pub fn config_hyprland(pantalla: &[String], t: &Teclado, m: &[Monitor]) -> String {
     let cmd = format!("{}; hyprctl dispatch 'hl.dsp.exit()'", sh(pantalla)); // no-tr
     format!(
         r#"-- Generado por morgan-greet: se reescribe en cada arranque.
 hl.monitor({{ output = "", mode = "highrr", position = "auto", scale = 1 }})
-hl.config({{
+{}hl.config({{
     misc = {{
         disable_hyprland_logo = true,
         disable_splash_rendering = true,
@@ -307,6 +401,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd({})
 end)
 "#,
+        monitores_hyprland(m),
         lua(&t.layout),
         lua(&t.variant),
         lua(&t.options),
@@ -328,7 +423,7 @@ fn sh(palabras: &[String]) -> String {
 /// sistema. Sin `[keybinds]`: Umbriel no trae atajos propios (`config get keybinds` en un
 /// Umbriel con esta config: «unknown config key»). Claves de `umbriel config schema --json`
 /// (`umbriel-git 0.1.0.r1644`).
-pub fn config_umbriel(t: &Teclado) -> String {
+pub fn config_umbriel(t: &Teclado, m: &[Monitor]) -> String {
     let s = |v: &str| toml::Value::String(v.to_owned()).to_string();
     format!(
         r##"# Generado por morgan-greet: se reescribe en cada arranque.
@@ -346,10 +441,11 @@ background = "#000000ff"
 layout = {}
 variant = {}
 options = {}
-"##,
+{}"##,
         s(&t.layout),
         s(&t.variant),
         s(&t.options),
+        monitores_umbriel(m),
     )
 }
 
@@ -365,8 +461,9 @@ pub fn arranque_umbriel(pantalla: &[String]) -> String {
 /// El modo de cada salida a la frecuencia más alta y, entre esas, la mayor resolución (lo
 /// que `highrr` hace en Hyprland). Umbriel usa el modo `preferred` si la config no dice otro,
 /// y el monitor de 300 Hz prefiere 60. De la respuesta de `{"cmd":"outputs"}`; da los pares
-/// clave y valor de `config-set`, solo para las salidas que no están ya en ese modo.
-pub fn modos_umbriel(salidas: &serde_json::Value) -> Vec<(String, String)> {
+/// clave y valor de `config-set`, solo para las salidas que no están ya en ese modo ni entre
+/// las copiadas de la cuenta (`excepto`), que ya traen el suyo.
+pub fn modos_umbriel(salidas: &serde_json::Value, excepto: &[String]) -> Vec<(String, String)> {
     let Some(salidas) = salidas.as_array() else {
         return Vec::new();
     };
@@ -375,6 +472,9 @@ pub fn modos_umbriel(salidas: &serde_json::Value) -> Vec<(String, String)> {
         let (Some(nombre), Some(modos)) = (o["name"].as_str(), o["modes"].as_array()) else {
             continue;
         };
+        if excepto.iter().any(|e| e == nombre) {
+            continue;
+        }
         let clave = |m: &serde_json::Value| {
             let n = |k: &str| m[k].as_u64().unwrap_or(0);
             (n("refresh_mhz"), n("width") * n("height"))
@@ -401,7 +501,7 @@ pub fn modos_umbriel(salidas: &serde_json::Value) -> Vec<(String, String)> {
 }
 
 /// En el Umbriel del greeter, antes de bloquearlo: las salidas a su frecuencia más alta.
-pub fn poner_modos_umbriel() {
+pub fn poner_modos_umbriel(excepto: &[String]) {
     use morgan_ipc::umbriel::{pedir_ya, socket};
     let Some(s) = socket() else {
         return;
@@ -413,7 +513,7 @@ pub fn poner_modos_umbriel() {
             return;
         }
     };
-    for (clave, valor) in modos_umbriel(&salidas) {
+    for (clave, valor) in modos_umbriel(&salidas, excepto) {
         let pedido = serde_json::json!({ "cmd": "config-set", "args": [clave, valor] });
         if let Err(e) = pedir_ya(&s, &pedido) {
             eprintln!("morgan-greet: {clave} = {valor}: {e}");
@@ -506,6 +606,67 @@ mod tests {
         );
     }
 
+    fn monitor(nombre: &str, apagado: bool) -> Monitor {
+        Monitor {
+            nombre: nombre.into(),
+            apagado,
+            ancho: 2560,
+            alto: 1440,
+            hz: 299.999,
+            escala: 1.0,
+            x: 0,
+            y: 0,
+            rotacion: 0,
+        }
+    }
+
+    #[test]
+    fn monitores_solo_los_propios() {
+        let dir = std::env::temp_dir().join(format!("morgan-greet-mon-{}", std::process::id()));
+        let d = dir.join("usuarios/yo");
+        std::fs::create_dir_all(&d).unwrap();
+        let v = Monitores {
+            lista: vec![monitor("DP-3", false)],
+        };
+        std::fs::write(d.join(monitores::ARCHIVO), v.a_toml()).unwrap();
+        let uid = std::fs::metadata(&d).unwrap().uid();
+        let yo = Usuario {
+            nombre: "yo".into(),
+            uid,
+        };
+        assert_eq!(monitores_de(&yo, &dir, |_| true), v.lista);
+        let otro = Usuario {
+            nombre: "yo".into(),
+            uid: uid + 1,
+        };
+        assert!(
+            monitores_de(&otro, &dir, |_| true).is_empty(),
+            "de otro dueño, no"
+        );
+        assert!(
+            monitores_de(&yo, &dir, |_| false).is_empty(),
+            "nada enchufado, nada"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn la_cuenta_de_entrada() {
+        let u = |n: &str| Usuario {
+            nombre: n.into(),
+            uid: 1000,
+        };
+        let v = [u("ana"), u("beto")];
+        let r = |n: Option<&str>| Recuerdo {
+            usuario: n.map(Into::into),
+            sesion: None,
+        };
+        assert_eq!(de_entrada(&v, &r(Some("beto"))).unwrap().nombre, "beto");
+        assert_eq!(de_entrada(&v, &r(Some("nadie"))).unwrap().nombre, "ana");
+        assert_eq!(de_entrada(&v, &r(None)).unwrap().nombre, "ana");
+        assert!(de_entrada(&[], &r(None)).is_none());
+    }
+
     #[test]
     fn la_config_no_se_rompe_con_lo_que_lleva_adentro() {
         assert_eq!(lua("a]]b"), "[=[a]]b]=]");
@@ -519,7 +680,13 @@ mod tests {
                 layout: "latam".into(),
                 ..Default::default()
             },
+            &[monitor("DP-3", false), monitor("HDMI-A-1", true)],
         );
+        assert!(
+            c.contains(r#"hl.monitor({ output = "DP-3", mode = "2560x1440@300.00", position = "0x0", scale = 1, transform = 0 })"#),
+            "{c}"
+        );
+        assert!(c.contains(r#"hl.monitor({ output = "HDMI-A-1", disabled = true })"#));
         assert!(c.contains(r#"hl.exec_cmd([['/usr/lib/morgan/morgan-greet' 'pantalla' 'it'\''s'; hyprctl dispatch 'hl.dsp.exit()']])"#), "{c}");
         assert!(c.contains("kb_layout = [[latam]]"));
         assert!(
@@ -535,7 +702,21 @@ mod tests {
             options: "caps:\"escape\"".into(),
             ..Default::default()
         };
-        let v: toml::Table = config_umbriel(&t).parse().unwrap();
+        let v: toml::Table =
+            config_umbriel(&t, &[monitor("DP-3", false), monitor("HDMI-A-1", true)])
+                .parse()
+                .unwrap();
+        let dp = &v["output"]["DP-3"];
+        assert_eq!(dp["mode"].as_str(), Some("2560x1440@300.00"));
+        assert_eq!(dp["transform"].as_str(), Some("normal"));
+        assert_eq!(v["output"]["HDMI-A-1"]["enabled"].as_bool(), Some(false));
+        assert!(
+            config_umbriel(&t, &[])
+                .parse::<toml::Table>()
+                .unwrap()
+                .get("output")
+                .is_none()
+        );
         assert_eq!(v["input"]["keyboard"]["layout"].as_str(), Some("latam"));
         assert_eq!(
             v["input"]["keyboard"]["options"].as_str(),
@@ -570,7 +751,15 @@ mod tests {
             ]}
         ]);
         assert_eq!(
-            modos_umbriel(&salidas),
+            modos_umbriel(&salidas, &["DP-3".to_owned()]),
+            [(
+                r#"output."HDMI-A-1".mode"#.to_owned(),
+                r#""1920x1080@59.940""#.to_owned()
+            )],
+            "la copiada de la cuenta ya trae su modo"
+        );
+        assert_eq!(
+            modos_umbriel(&salidas, &[]),
             [
                 (
                     r#"output."DP-3".mode"#.to_owned(),
