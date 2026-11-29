@@ -156,19 +156,27 @@ pub fn panel(s: &mut Scene, tr: Affine, p: &Paleta, opacidad: f32, r: Rect, bord
 /// Las medidas de lo que va adentro de un `marco`: el menú de la bandeja y el globo del dock.
 pub mod menu {
     pub const MIN: f64 = 150.0;
-    /// La línea del marco (1) y el relleno hasta el contenido (4).
-    pub const BORDE_Y_RELLENO: f64 = 5.0;
+    /// La línea del marco (1) y el relleno hasta el contenido (3).
+    pub const BORDE_Y_RELLENO: f64 = 4.0;
     /// Del recuadro a sus filas.
     pub const LISTA: f64 = 2.0;
     pub const FILA_X: f64 = 8.0;
-    pub const FILA_Y: f64 = 6.0;
+    /// Filas de 24 con la letra de 10 pt (3 + 18 + 3).
+    pub const FILA_Y: f64 = 3.0;
     /// Del borde de lo que va sin recuadro a su texto: alineado con el de las filas.
     pub const BOTON_X: f64 = LISTA + FILA_X;
     pub const RADIO_RECUADRO: f64 = 4.0;
     pub const RADIO_FILA: f64 = 3.0;
     pub const ENTRE: f64 = 10.0;
     pub const ENTRE_BLOQUES: f64 = 4.0;
-    pub const PX: f32 = 14.0;
+    /// La letra de la fecha de la barra: 10 pt.
+    pub const PX: f32 = 40.0 / 3.0;
+    /// Un globo de puro texto (el nombre de una app, la ayuda de la barra): del marco al texto,
+    /// a los lados y arriba y abajo. Es el pariente grande del globito del tiempo de las cuotas.
+    pub const SOLO_X: f64 = 8.0;
+    pub const SOLO_Y: f64 = 4.0;
+    /// El nombre en un globo de puro texto; en el título de un menú, 700.
+    pub const PESO_NOMBRE: f32 = 600.0;
     /// Los alfas del recuadro (`on_surface`) y de la fila bajo el puntero (`primary`).
     pub const TINTE_RECUADRO: f32 = 0.04;
     pub const TINTE_FILA: f32 = 0.14;
@@ -185,6 +193,11 @@ pub mod menu {
     /// El ancho de un globo, de borde a borde, para un contenido de `ancho`.
     pub fn ancho_globo(ancho: f64) -> f64 {
         (ancho + 2.0 * GLOBO_X).min(GLOBO_MAX).ceil()
+    }
+
+    /// El de un globo de puro texto.
+    pub fn ancho_solo(ancho: f64) -> f64 {
+        (ancho + 2.0 * SOLO_X).min(GLOBO_MAX).ceil()
     }
 }
 

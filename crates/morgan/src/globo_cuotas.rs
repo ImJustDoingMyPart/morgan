@@ -15,7 +15,28 @@ use morgan_motor::vello::Scene;
 use morgan_motor::vello::kurbo::{Affine, Rect, RoundedRect};
 use morgan_motor::vello::peniko::Fill;
 
-use crate::cuotas::Vista;
+use crate::cuotas::{Marca, Vista};
+use morgan_motor::vello::kurbo::Point;
+use morgan_motor::vello::peniko::{Brush, Gradient};
+
+/// El pincel del logo de un agente (`l`, su glifo armado): en `error` bajo el umbral; si no, el
+/// color de su marca o, sin marca, `base`. Todo con `alfa` encima (lo que descansa, lo atenuado).
+pub fn pincel_logo(v: &Vista, l: &Layout<u8>, base: Color, alfa: f32, p: &Paleta) -> Brush {
+    let con = |c: &Color| pincel(&con_alfa(c, c[3] * alfa));
+    if v.alerta {
+        return con(&p.error).into();
+    }
+    match v.agente.marca() {
+        None => con(&base).into(),
+        Some(Marca::Color(c)) => con(&c).into(),
+        Some(Marca::Degrade(cs)) => {
+            let [x0, y0, x1, y1] = texto::tinta(l).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+            Gradient::new_linear(Point::new(x0, y0), Point::new(x1, y1))
+                .with_stops([con(&cs[0]), con(&cs[1]), con(&cs[2])].as_slice())
+                .into()
+        }
+    }
+}
 
 const ROL: u8 = 0;
 /// Lo atenuado (de cuándo es el dato, cuándo se renueva): como en las filas del centro.

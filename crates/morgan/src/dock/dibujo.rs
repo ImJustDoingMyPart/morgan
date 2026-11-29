@@ -3,8 +3,9 @@
 
 use morgan_motor::color::{Color, Paleta, con_alfa, pincel};
 use morgan_motor::forma::menu::{
-    BORDE_Y_RELLENO, BOTON_X, ENTRE, ENTRE_BLOQUES, FILA_X, FILA_Y, GLOBO_TEXTO_MAX, LISTA, PX,
-    RADIO_FILA, RADIO_RECUADRO, SOMBRA, TINTE_FILA, TINTE_RECUADRO, ancho_globo,
+    BORDE_Y_RELLENO, BOTON_X, ENTRE, ENTRE_BLOQUES, FILA_X, FILA_Y, GLOBO_TEXTO_MAX, LISTA,
+    PESO_NOMBRE, PX, RADIO_FILA, RADIO_RECUADRO, SOLO_X, SOLO_Y, SOMBRA, TINTE_FILA,
+    TINTE_RECUADRO, ancho_globo, ancho_solo,
 };
 use morgan_motor::forma::{self, Anillo, Borde, degrade_horizontal, marco, tarjeta};
 use morgan_motor::parley::Layout;
@@ -193,7 +194,8 @@ fn pintar_cuota(
     );
     let tinta = if v.alerta { p.error } else { p.on_surface };
     let (gx, gy) = texto::esquina_por_tinta(&r.glifo, c.x * escala, (c.y + bajar) * escala);
-    texto::dibujar_en(s, &r.glifo, Affine::translate((gx, gy)), |_| tinta, 1.0);
+    let logo = crate::globo_cuotas::pincel_logo(v, &r.glifo, p.on_surface, 1.0, p);
+    texto::dibujar_con(s, &r.glifo, Affine::translate((gx, gy)), |_| logo.clone());
     if let Some(t) = &r.tiempo {
         let w = texto::caja(t).0 / escala;
         let h = texto::alto_de_linea(t) / escala;
@@ -271,6 +273,9 @@ pub struct Rotulos {
     /// Lo que mide el workspace más largo, más el espacio hasta el título.
     columna: f64,
     alto_fila: f64,
+    /// Sin ventanas: solo el nombre, en un globo de puro texto (el pariente grande del globito
+    /// del tiempo de las cuotas).
+    solo: bool,
     /// El tamaño de la capa, en lógicos.
     pub tam: (u32, u32),
 }
@@ -279,8 +284,24 @@ impl Rotulos {
     pub fn armar(t: &mut Textos, pieza: &Pieza, escala: f32) -> Self {
         let e = f64::from(escala);
         let max = (GLOBO_TEXTO_MAX * e) as f32;
-        let titulo = texto::armar_recortado_con_peso(t, &pieza.nombre, ROL, PX, 700.0, escala, max);
-        let alto_fila = FILA_Y * 2.0 + (texto::alto_de_linea(&titulo) / e).ceil();
+        let solo = pieza.filas.is_empty();
+        let peso = if solo { PESO_NOMBRE } else { 700.0 };
+        let titulo = texto::armar_recortado_con_peso(t, &pieza.nombre, ROL, PX, peso, escala, max);
+        let linea = (texto::alto_de_linea(&titulo) / e).ceil();
+        if solo {
+            let w = ancho_solo(texto::caja(&titulo).0 / e) + 2.0 * GLOBO_MARGEN;
+            let h = 2.0 * (GLOBO_MARGEN + SOLO_Y) + linea;
+            return Rotulos {
+                titulo,
+                filas: Vec::new(),
+                foco: None,
+                columna: 0.0,
+                alto_fila: linea,
+                solo,
+                tam: (w.ceil() as u32, h.ceil() as u32),
+            };
+        }
+        let alto_fila = FILA_Y * 2.0 + linea;
         let mut ancho = texto::caja(&titulo).0 / e;
         let visibles = || pieza.filas.iter().take(TOPE_FILAS);
         let espacios: Vec<_> = visibles()
@@ -319,6 +340,7 @@ impl Rotulos {
             foco,
             columna,
             alto_fila,
+            solo,
             tam: (w.ceil() as u32, h.ceil() as u32),
         }
     }
@@ -376,8 +398,14 @@ pub fn pintar_globo(
             ((y * escala) + (r.alto_fila * escala - alto) / 2.0).floor(),
         )
     };
-    let x0 = GLOBO_MARGEN + BORDE_Y_RELLENO + BOTON_X;
-    let y0 = GLOBO_MARGEN + BORDE_Y_RELLENO;
+    let (x0, y0) = if r.solo {
+        (GLOBO_MARGEN + SOLO_X, GLOBO_MARGEN + SOLO_Y)
+    } else {
+        (
+            GLOBO_MARGEN + BORDE_Y_RELLENO + BOTON_X,
+            GLOBO_MARGEN + BORDE_Y_RELLENO,
+        )
+    };
     let escribir = |s: &mut Scene, l: &Layout<u8>, (x, y): (f64, f64), c: Color| {
         texto::dibujar_en(s, l, Affine::translate((x, y)), |_| c, 1.0);
     };
@@ -457,7 +485,7 @@ mod tests {
     fn un_nombre_corto_da_un_globo_corto() {
         let r = Rotulos::armar(&mut Textos::new(), &pieza(&[]), 1.0);
         let caja = f64::from(r.tam.0) - 2.0 * GLOBO_MARGEN;
-        assert_eq!(caja, ancho_globo(texto::caja(&r.titulo).0));
+        assert_eq!(caja, ancho_solo(texto::caja(&r.titulo).0));
         assert!(caja < 150.0, "{caja}");
     }
 
@@ -515,7 +543,8 @@ mod tests {
         let r = Rotulos::armar(&mut Textos::new(), &pieza(&[]), 1.0);
         assert_eq!(r.cuantas(), 0);
         assert_eq!(r.fila_en(50.0, 50.0), None);
-        let h = 2.0 * (GLOBO_MARGEN + BORDE_Y_RELLENO) + r.alto_fila;
+        let h = 2.0 * (GLOBO_MARGEN + SOLO_Y) + r.alto_fila;
         assert_eq!(f64::from(r.tam.1), h.ceil(), "solo el nombre");
+        assert!(r.tam.1 as f64 - 2.0 * GLOBO_MARGEN <= 26.0, "{:?}", r.tam);
     }
 }

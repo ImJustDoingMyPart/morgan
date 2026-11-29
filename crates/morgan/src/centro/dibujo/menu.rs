@@ -6,8 +6,8 @@
 //! después. Abrir uno cierra los de su nivel. Lo marcado es lo que mandó la app al abrir; elegir
 //! una fila solo pide y cierra.
 //!
-//! Las medidas: filas de 6 y 8 de relleno, 2 entre la fila y su recuadro, 4 entre los bloques y
-//! del marco al contenido; la etiqueta con «_» de tecla (se saca) y hasta 40 caracteres, la
+//! Las medidas (las de `forma::menu`, las de los globos): letra de 10 pt, filas de 3 y 8 de
+//! relleno, 2 entre la fila y su recuadro, 4 entre los bloques y del borde del marco al contenido; la etiqueta con «_» de tecla (se saca) y hasta 40 caracteres, la
 //! flecha de un submenú, la casilla de 14 px o el tilde; el panel mide al menos 150 de borde a
 //! borde. El marco y las filas caen en píxeles enteros: una línea entre dos píxeles se ve más
 //! gruesa de un lado que del otro.
@@ -31,8 +31,8 @@ use super::{Animos, DESPLIEGUE, Hoja, MARGEN, Objetivo, RADIO, Rotulos};
 use crate::bandeja::menu::Marca;
 use crate::centro::vista::{LugarMenu, Menu, NodoMenu};
 
-/// `max-width-chars` de la etiqueta, en celdas de la monoespaciada a 14 px.
-const ETIQUETA_MAX: f64 = 40.0 * 8.4;
+/// `max-width-chars` de la etiqueta, en celdas de la monoespaciada (0,6 em) a `PX`.
+const ETIQUETA_MAX: f64 = 40.0 * 0.6 * PX as f64;
 const CASILLA: f64 = 14.0;
 const FLECHA: &str = "\u{F0140}";
 

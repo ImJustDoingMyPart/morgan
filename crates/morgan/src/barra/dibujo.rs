@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::{Color, Paleta, con_alfa, mezclar, pincel};
 use morgan_motor::curva::{Transicion, ease_in_out};
 use morgan_motor::forma::menu::{
-    BORDE_Y_RELLENO, FILA_Y, GLOBO_TEXTO_MAX, GLOBO_X, PX as PX_GLOBO, SOMBRA, ancho_globo,
+    GLOBO_MAX, PESO_NOMBRE, PX as PX_GLOBO, SOLO_X, SOLO_Y, SOMBRA, ancho_solo,
 };
 use morgan_motor::forma::{degrade_horizontal, marco};
 use morgan_motor::parley::Layout;
@@ -1045,15 +1045,16 @@ impl Pintura<'_> {
         } else {
             1.0
         };
-        let (c_glifo, c_tiempo) = if v.alerta {
-            (p.error, p.error)
+        let c_tiempo = if v.alerta {
+            p.error
         } else {
-            (
-                opaco(&p.on_surface, 0.8 + 0.2 * hv),
-                mezclar(&p.on_surface, &p.primary, hv),
-            )
+            mezclar(&p.on_surface, &p.primary, hv)
         };
-        texto_en(s, glifo, *cg, escala, t, opaco(&c_glifo, a), true);
+        // Como un ícono de la bandeja: descansa al 0,8 y se enciende; con el color de su marca.
+        let logo = crate::globo_cuotas::pincel_logo(v, glifo, p.on_surface, (0.8 + 0.2 * hv) * a, p);
+        let centro = cg.center();
+        let (x, y) = texto::esquina_por_tinta(glifo, centro.x * escala, centro.y * escala);
+        texto::dibujar_con(s, glifo, t * Affine::translate((x, y)), |_| logo.clone());
         if let (Some(l), Some(r)) = (tiempo, ct) {
             texto_en(s, l, *r, escala, t, opaco(&c_tiempo, a), false);
         }
@@ -1095,18 +1096,19 @@ fn texto_en(s: &mut Scene, l: &Layout<u8>, r: Rect, escala: f64, t: Affine, c: C
     texto::dibujar_en(s, l, t * Affine::translate((x, y)), |_| c, 1.0);
 }
 
-/// El texto de un globo, en píxeles del buffer: como en el del dock, el primer renglón en negrita.
-/// Lo que no entra baja de renglón: acá no hay otro lugar donde leerlo.
+/// El texto de un globo, en píxeles del buffer: como en el del dock, el primer renglón con el peso
+/// del nombre. Lo que no entra baja de renglón: acá no hay otro lugar donde leerlo.
 pub fn armar_globo(t: &mut Textos, texto: &str, escala: f32) -> Layout<u8> {
     let corte = texto.find('\n').unwrap_or(texto.len());
     let (nombre, resto) = texto.split_at(corte);
     let estilo = |negrita| Estilo {
         rol: ROL,
         negrita,
+        grosor: Some(PESO_NOMBRE as u16),
         cursiva: false,
         subrayado: false,
     };
-    let ancho = (GLOBO_TEXTO_MAX * f64::from(escala)) as f32;
+    let ancho = ((GLOBO_MAX - 2.0 * SOLO_X) * f64::from(escala)) as f32;
     t.parrafo(
         &[(nombre, estilo(true)), (resto, estilo(false))],
         PX_GLOBO,
@@ -1122,7 +1124,7 @@ pub fn globo_caja(l: &Layout<u8>, escala: f32) -> (f64, f64) {
     let renglones = l.lines().count().max(1) as f64;
     let w = texto::caja(l).0 / e;
     let h = (texto::alto_de_linea(l) * renglones / e).ceil();
-    (ancho_globo(w), h + 2.0 * (BORDE_Y_RELLENO + FILA_Y))
+    (ancho_solo(w), h + 2.0 * SOLO_Y)
 }
 
 /// El tamaño de la superficie del globo, con la sombra.
@@ -1139,8 +1141,8 @@ pub fn pintar_globo(s: &mut Scene, l: &Layout<u8>, p: &Paleta, opacidad: f32, es
     let r = Rect::new(m, m, m + w, m + h);
     marco(s, tr, escala, p, opacidad, r);
     let (x, y) = (
-        (r.x0 + GLOBO_X) * escala,
-        (r.y0 + BORDE_Y_RELLENO + FILA_Y) * escala,
+        (r.x0 + SOLO_X) * escala,
+        (r.y0 + SOLO_Y) * escala,
     );
     texto::dibujar_en(
         s,
@@ -1160,7 +1162,7 @@ mod tests {
     fn un_globo_corto_es_corto() {
         let l = armar_globo(&mut Textos::new(), "OpenRGB", 1.0);
         let (w, _) = globo_caja(&l, 1.0);
-        assert_eq!(w, ancho_globo(texto::caja(&l).0));
+        assert_eq!(w, ancho_solo(texto::caja(&l).0));
         assert!(w < 150.0, "{w}");
         assert_eq!(l.lines().count(), 1);
     }

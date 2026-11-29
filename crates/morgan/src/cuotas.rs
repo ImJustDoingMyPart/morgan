@@ -23,6 +23,18 @@ pub enum Agente {
 
 pub const AGENTES: [Agente; 3] = [Agente::Claude, Agente::Codex, Agente::Gemini];
 
+/// El color de la marca de un agente, para su logo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Marca {
+    Color([f32; 4]),
+    /// En diagonal, de arriba a la izquierda a abajo a la derecha.
+    Degrade([[f32; 4]; 3]),
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> [f32; 4] {
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
+}
+
 impl Agente {
     pub fn nombre(self) -> &'static str {
         match self {
@@ -33,6 +45,21 @@ impl Agente {
     }
 
     /// Gemini no tiene logo en la Nerd Font: va su estrella de cuatro puntas.
+    /// Los colores de cada marca, como los que trae la imagen de una app: son del agente, no del
+    /// tema (Roberto, 2026-11-29). Codex no tiene: el logo de OpenAI es monocromo y va con el
+    /// color del texto.
+    pub fn marca(self) -> Option<Marca> {
+        match self {
+            Agente::Claude => Some(Marca::Color(rgb(0xD9, 0x77, 0x57))),
+            Agente::Codex => None,
+            Agente::Gemini => Some(Marca::Degrade([
+                rgb(0x47, 0x96, 0xE3),
+                rgb(0x91, 0x77, 0xC7),
+                rgb(0xCA, 0x66, 0x73),
+            ])),
+        }
+    }
+
     pub fn glifo(self) -> &'static str {
         match self {
             Agente::Claude => "\u{ec82}",

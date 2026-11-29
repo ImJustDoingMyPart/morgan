@@ -186,6 +186,7 @@ pub fn tramos(markup: &str) -> Vec<(String, Estilo)> {
     let estilo = |n: u32, c: u32, s: u32| Estilo {
         rol: 0,
         negrita: n > 0,
+        grosor: None,
         cursiva: c > 0,
         subrayado: s > 0,
     };

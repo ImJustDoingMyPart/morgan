@@ -231,7 +231,11 @@ impl Textos {
         for (t, e) in partes {
             let r = desde..desde + t.len();
             b.push(StyleProperty::Brush(e.rol), r.clone());
-            let peso = if e.negrita { 700.0 } else { 400.0 };
+            let peso = if e.negrita {
+                e.grosor.map_or(700.0, f32::from)
+            } else {
+                400.0
+            };
             b.push(StyleProperty::FontWeight(FontWeight::new(peso)), r.clone());
             if e.cursiva {
                 b.push(StyleProperty::FontStyle(FontStyle::Italic), r.clone());
@@ -252,6 +256,8 @@ impl Textos {
 pub struct Estilo {
     pub rol: u8,
     pub negrita: bool,
+    /// Otro grosor para la negrita (600, el nombre de un globo); sin él, 700.
+    pub grosor: Option<u16>,
     pub cursiva: bool,
     pub subrayado: bool,
 }
