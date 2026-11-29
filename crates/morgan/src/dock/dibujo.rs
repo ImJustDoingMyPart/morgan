@@ -11,11 +11,12 @@ use morgan_motor::parley::Layout;
 use morgan_motor::texto::{self, Textos};
 use morgan_motor::vello::Scene;
 use morgan_motor::vello::kurbo::{Affine, BezPath, Circle, Rect, RoundedRect, Shape};
-use morgan_motor::vello::peniko::{Fill, ImageData};
+use morgan_motor::vello::peniko::{BlendMode, Fill, ImageData};
 
 use super::modelo::{
     ALTO_MARCAS, ALTO_PUNTO, Disposicion, ENTRE_CELDA_Y_MARCAS, ICONO, Marca, Pieza, marcas_en,
 };
+use crate::cuotas::Vista;
 
 const RADIO_CELDA: f64 = 5.0;
 /// El de `forma::tarjeta`.
@@ -25,6 +26,30 @@ const LINEA_HUECO: f64 = 1.0;
 const ROL: u8 = 0;
 
 pub const GLOBO_MARGEN: f64 = SOMBRA;
+/// El glifo de un agente en su cuadro, en la proporción del de las tarjetas del centro (18 en 36).
+pub const PX_GLIFO_CUOTA: f32 = 19.0;
+/// El tiempo del globito: el texto secundario del centro.
+pub const PX_TIEMPO: f32 = 12.0;
+/// El cuadro del glifo: el tinte del de las tarjetas del centro.
+const TINTE_CUADRO: f32 = 0.08;
+/// Lo que ya no vale (un dato viejo, una ventana que se renovó): como lo apagado del centro.
+const ATENUADO: f32 = 0.5;
+
+/// Los textos de la celda de un agente, en píxeles del buffer.
+pub struct RotulosCuota {
+    pub glifo: Layout<u8>,
+    pub tiempo: Option<Layout<u8>>,
+}
+
+impl RotulosCuota {
+    pub fn armar(t: &mut Textos, v: &Vista, escala: f32) -> Self {
+        RotulosCuota {
+            glifo: t.armar(&[(v.agente.glifo(), ROL)], PX_GLIFO_CUOTA, escala),
+            tiempo: (!v.tiempo.is_empty())
+                .then(|| t.armar_con_peso(&[(&v.tiempo, ROL)], PX_TIEMPO, 500.0, escala)),
+        }
+    }
+}
 /// Más ventanas de una app no entran en un globo.
 pub const TOPE_FILAS: usize = 10;
 
@@ -35,6 +60,7 @@ pub fn pintar_dock(
     s: &mut Scene,
     d: &Disposicion,
     piezas: &[(&Pieza, &ImageData)],
+    cuotas: &[(&Vista, &RotulosCuota)],
     encima: &[f32],
     corridas: &[f64],
     alzada: Option<usize>,
@@ -106,6 +132,94 @@ pub fn pintar_dock(
             1.0,
         );
         marcas(s, tr, c.x, celda.y1 + ENTRE_CELDA_Y_MARCAS, &pieza.marcas, p);
+    }
+    if let Some(x) = d.raya_cuotas {
+        let y0 = d.celdas[0].y0 + 8.0;
+        let y1 = d.celdas[0].y1 - 8.0;
+        s.fill(
+            Fill::NonZero,
+            tr,
+            pincel(&p.outline_variant),
+            None,
+            &Rect::new(x, y0, x + 1.0, y1),
+        );
+    }
+    let primera = d.celdas.len().saturating_sub(cuotas.len());
+    for (k, (v, r)) in cuotas.iter().enumerate() {
+        let i = primera + k;
+        let Some(celda) = d.celdas.get(i) else { continue };
+        let hv = encima.get(i).copied().unwrap_or(0.0);
+        let cuadro = (tr, bajar, escala);
+        pintar_cuota(s, cuadro, celda, v, r, hv, p, opacidad);
+    }
+}
+
+/// La celda de un agente: su glifo en un cuadro del tamaño de los íconos, el globito con lo que
+/// falta para que se renueve y, en el lugar de las marcas, un punto (en `error` bajo el umbral).
+#[allow(clippy::too_many_arguments)]
+fn pintar_cuota(
+    s: &mut Scene,
+    (tr, bajar, escala): (Affine, f64, f64),
+    celda: &Rect,
+    v: &Vista,
+    r: &RotulosCuota,
+    encima: f32,
+    p: &Paleta,
+    opacidad: f32,
+) {
+    if encima > 0.0 {
+        s.fill(
+            Fill::NonZero,
+            tr,
+            pincel(&con_alfa(&p.on_surface, 0.08 * encima)),
+            None,
+            &RoundedRect::from_rect(*celda, RADIO_CELDA),
+        );
+    }
+    let atenuada = v.viejo || v.fraccion.is_none();
+    let isla = Rect::new(celda.x0, celda.y0, celda.x1, celda.y1 + ENTRE_CELDA_Y_MARCAS + ALTO_MARCAS);
+    if atenuada {
+        s.push_layer(Fill::NonZero, BlendMode::default(), ATENUADO, tr, &isla);
+    }
+    let c = celda.center();
+    let m = ICONO / 2.0;
+    let cuadro = Rect::new(c.x - m, c.y - m, c.x + m, c.y + m);
+    s.fill(
+        Fill::NonZero,
+        tr,
+        pincel(&con_alfa(&p.on_surface, p.on_surface[3] * TINTE_CUADRO)),
+        None,
+        &RoundedRect::from_rect(cuadro, RADIO_CELDA),
+    );
+    let tinta = if v.alerta { p.error } else { p.on_surface };
+    let (gx, gy) = texto::esquina_por_tinta(&r.glifo, c.x * escala, (c.y + bajar) * escala);
+    texto::dibujar_en(s, &r.glifo, Affine::translate((gx, gy)), |_| tinta, 1.0);
+    if let Some(t) = &r.tiempo {
+        let w = texto::caja(t).0 / escala;
+        let h = texto::alto_de_linea(t) / escala;
+        // El globito: el marco del globo, del alto del texto más su línea, apoyado al pie de la celda.
+        let caja = Rect::new(
+            (c.x - w / 2.0 - BORDE_Y_RELLENO).floor(),
+            (celda.y1 - h - 1.0).floor(),
+            (c.x + w / 2.0 + BORDE_Y_RELLENO).ceil(),
+            celda.y1 + 1.0,
+        );
+        marco(s, tr, escala, p, opacidad, caja);
+        let px = ((caja.center().x - w / 2.0) * escala).round();
+        let py = ((caja.y0 + bajar) * escala + (caja.height() * escala - texto::alto_de_linea(t)) / 2.0).floor();
+        texto::dibujar_en(s, t, Affine::translate((px, py)), |_| tinta, 1.0);
+    }
+    let yc = celda.y1 + ENTRE_CELDA_Y_MARCAS + ALTO_MARCAS / 2.0;
+    let punto = if v.alerta { p.error } else { p.primary };
+    s.fill(
+        Fill::NonZero,
+        tr,
+        pincel(&punto),
+        None,
+        &Circle::new((c.x, yc), ALTO_PUNTO / 2.0),
+    );
+    if atenuada {
+        s.pop_layer();
     }
 }
 

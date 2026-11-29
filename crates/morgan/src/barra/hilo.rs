@@ -102,6 +102,8 @@ pub enum Orden {
     },
     /// La app con su menú abierto.
     MenuApp(Option<String>),
+    /// Las cuotas de los agentes; vacío con el dock abajo, que las muestra él.
+    Cuotas(Vec<crate::cuotas::Vista>),
     Calendario(cal::Orden),
 }
 
@@ -182,10 +184,18 @@ struct Esquina {
     _buffer: Option<Buffer>,
 }
 
+/// Lo que dice el globo: un texto o la cuota de un agente. Hay uno solo a la vez: lo que mide
+/// no importa.
+#[allow(clippy::large_enum_variant)]
+enum Contenido {
+    Texto(Layout<u8>),
+    Cuota(crate::globo_cuotas::Globo),
+}
+
 struct Globo {
     lamina: Lamina,
     popup: Popup,
-    texto: Layout<u8>,
+    texto: Contenido,
     /// De qué pieza y de qué barra.
     de: (wl_surface::WlSurface, Que),
 }
@@ -376,6 +386,10 @@ impl Hilo {
                     (activo, por_espacio, bandeja_fija)
             }
             Orden::MenuApp(m) => e.menu_app = m,
+            Orden::Cuotas(c) => {
+                e.cuotas = c;
+                self.refrescar_globo();
+            }
             Orden::Calendario(o) => {
                 self.orden_calendario(o);
                 return;
@@ -533,13 +547,13 @@ impl Hilo {
             && g.lamina.lista()
             && g.lamina.sucio
         {
-            dibujo::pintar_globo(
-                &mut self.escena,
-                &g.texto,
-                &self.paleta,
-                self.opacidad,
-                f64::from(g.lamina.escala),
-            );
+            let escala = f64::from(g.lamina.escala);
+            match &g.texto {
+                Contenido::Texto(l) => {
+                    dibujo::pintar_globo(&mut self.escena, l, &self.paleta, self.opacidad, escala);
+                }
+                Contenido::Cuota(c) => c.pintar(&mut self.escena, &self.paleta, self.opacidad, escala),
+            }
             let wl = g.popup.wl_surface().clone();
             g.lamina
                 .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
@@ -889,7 +903,7 @@ impl Hilo {
         self.cancelar_globo();
         let Some(q) = bajo else { return };
         let rot = self.barras[i].rotulos.as_ref();
-        if self.estado.tooltip(q, rot).is_none() || self.globo.is_some() {
+        if !self.estado.con_globo(q, rot) || self.globo.is_some() {
             return;
         }
         let reciente = self.sin_globo.is_some_and(|t| t.elapsed() < ESPERA_GLOBO);
@@ -981,15 +995,31 @@ impl Hilo {
         let rot = self
             .barra(&wl)
             .and_then(|i| self.barras[i].rotulos.as_ref());
-        if self.estado.tooltip(q, rot).is_some() {
+        if self.estado.con_globo(q, rot) {
             self.abrir_globo(wl, q);
         }
     }
 
     fn abrir_globo(&mut self, wl: wl_surface::WlSurface, q: Que) {
         let Some(i) = self.barra(&wl) else { return };
-        let Some(texto) = self.estado.tooltip(q, self.barras[i].rotulos.as_ref()) else {
-            return;
+        let escala = self.barras[i].lamina.escala as f32;
+        let (contenido, (gw, gh), tam) = match q {
+            Que::Cuota(n) => {
+                let Some(v) = self.estado.cuotas.get(n) else {
+                    return;
+                };
+                let g = crate::globo_cuotas::Globo::armar(&mut self.textos, v, escala);
+                let (caja, tam) = (g.caja, g.tam());
+                (Contenido::Cuota(g), caja, tam)
+            }
+            _ => {
+                let Some(texto) = self.estado.tooltip(q, self.barras[i].rotulos.as_ref()) else {
+                    return;
+                };
+                let l = dibujo::armar_globo(&mut self.textos, &texto, escala);
+                let (caja, tam) = (dibujo::globo_caja(&l, escala), dibujo::globo_tam(&l, escala));
+                (Contenido::Texto(l), caja, tam)
+            }
         };
         let Some(xdg) = &self.xdg else { return };
         let b = &self.barras[i];
@@ -998,10 +1028,6 @@ impl Hilo {
         else {
             return;
         };
-        let escala = b.lamina.escala as f32;
-        let l = dibujo::armar_globo(&mut self.textos, &texto, escala);
-        let (gw, gh) = dibujo::globo_caja(&l, escala);
-        let tam = dibujo::globo_tam(&l, escala);
         let Ok(pos) = XdgPositioner::new(xdg) else {
             return;
         };
@@ -1033,7 +1059,7 @@ impl Hilo {
         self.globo = Some(Globo {
             lamina,
             popup,
-            texto: l,
+            texto: contenido,
             de: (wl, q),
         });
     }

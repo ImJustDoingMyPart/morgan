@@ -169,7 +169,6 @@ impl Ui {
     fn opcion(&self, l: ListaId, i: usize) -> Option<&Opcion> {
         match self.datos.listas.get(&l)? {
             Contenido::Opciones(v) => v.get(i),
-            Contenido::Cuotas(_) => None,
         }
     }
 
@@ -177,14 +176,12 @@ impl Ui {
     fn con_campo(&self, l: ListaId) -> Option<&Opcion> {
         match self.datos.listas.get(&l)? {
             Contenido::Opciones(v) => v.iter().find(|o| o.campo.is_some()),
-            Contenido::Cuotas(_) => None,
         }
     }
 
     fn qr_activo(&self) -> Option<&crate::centro::vista::VistaQr> {
         match self.datos.listas.get(&ListaId::Red)? {
             Contenido::Opciones(v) => v.iter().find_map(|o| o.qr.as_ref()),
-            Contenido::Cuotas(_) => None,
         }
     }
 
@@ -381,17 +378,6 @@ impl Ui {
             | Objetivo::Cuenta(_)
             | Objetivo::Celda(_)
             | Objetivo::Ventana(_) => {}
-            Objetivo::Cuota(i) => {
-                let abrir = self.cuota != Some(i);
-                let d = crate::animaciones::dur(super::DESPLIEGUE);
-                if let Some(vieja) = self.cuota.take() {
-                    super::armar::revelar(&mut self.revelados_cuotas, vieja, false, d, ahora);
-                }
-                if abrir {
-                    self.cuota = Some(i);
-                    super::armar::revelar(&mut self.revelados_cuotas, i, true, d, ahora);
-                }
-            }
             Objetivo::Repro(b) => pedidos.push(Pedido::Gtk(Evento::Repro(b))),
             Objetivo::Limpiar => self.limpiar(),
             Objetivo::Aviso(id) => {

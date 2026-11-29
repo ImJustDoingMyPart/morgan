@@ -64,6 +64,11 @@ struct Inner {
     /// Con el dock en la barra, las apps van a ella.
     barra: Sender<OrdenBarra>,
     en_barra: Cell<bool>,
+    /// El dock va abajo: las cuotas van en él; si no (en la barra o sin dock), en la barra.
+    abajo: Cell<bool>,
+    /// Las últimas cuotas leídas, para mandarlas solo si cambian.
+    cuotas: RefCell<Vec<crate::cuotas::Vista>>,
+    vigia_cuotas: RefCell<Option<gio::FileMonitor>>,
     /// Las ventanas en el orden en que se abrieron: el de la tira de la barra.
     abiertas: RefCell<Vec<String>>,
     /// La app de la barra con su menú abierto.
@@ -165,6 +170,9 @@ impl Dock {
                 hilo,
                 barra,
                 en_barra: Cell::new(c.arriba()),
+                abajo: Cell::new(c.abajo()),
+                cuotas: RefCell::default(),
+                vigia_cuotas: RefCell::default(),
                 abiertas: RefCell::default(),
                 menu_barra: RefCell::default(),
                 bandeja_barra: RefCell::default(),
@@ -217,7 +225,69 @@ impl Dock {
         dock.inner.escuchar.replace(Some(escuchar));
         dock.disposicion_barra(c);
         dock.programar();
+        dock.vigilar_cuotas();
         dock
+    }
+
+    /// Las cuotas se releen cuando Claude Code o Antigravity escriben la suya (`morgan-cuota`, en
+    /// la carpeta vigilada) y en cada cambio de minuto, para que el tiempo que falta avance y para
+    /// ver lo de Codex, que escribe en sus sesiones.
+    fn vigilar_cuotas(&self) {
+        let dir = glib::user_cache_dir().join("morgan").join("cuotas");
+        let _ = std::fs::create_dir_all(&dir);
+        let debil = Rc::downgrade(&self.inner);
+        let vigia = gio::File::for_path(&dir)
+            .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
+            .inspect_err(|e| eprintln!("morgan: cuotas: no se puede vigilar {}: {e}", dir.display()))
+            .ok();
+        if let Some(m) = &vigia {
+            let d = debil.clone();
+            m.connect_changed(move |_, _, _, evento| {
+                // CHANGED llega a mitad de una escritura; `morgan-cuota` escribe y mueve.
+                if !matches!(
+                    evento,
+                    gio::FileMonitorEvent::Changed | gio::FileMonitorEvent::AttributeChanged
+                ) && let Some(inner) = d.upgrade()
+                {
+                    Dock { inner }.leer_cuotas();
+                }
+            });
+        }
+        self.inner.vigia_cuotas.replace(vigia);
+        self.leer_cuotas();
+        let espera = 60 - crate::cuotas::ahora().rem_euclid(60) as u32;
+        glib::timeout_add_seconds_local_once(espera, move || {
+            let Some(inner) = debil.upgrade() else { return };
+            Dock { inner }.leer_cuotas();
+            glib::timeout_add_seconds_local(60, move || match debil.upgrade() {
+                Some(inner) => {
+                    Dock { inner }.leer_cuotas();
+                    glib::ControlFlow::Continue
+                }
+                None => glib::ControlFlow::Break,
+            });
+        });
+    }
+
+    fn leer_cuotas(&self) {
+        let nuevas = crate::cuotas::leer_todas();
+        if *self.inner.cuotas.borrow() == nuevas {
+            return;
+        }
+        self.inner.cuotas.replace(nuevas);
+        self.mandar_cuotas();
+    }
+
+    fn mandar_cuotas(&self) {
+        let i = &self.inner;
+        let v = i.cuotas.borrow().clone();
+        let (abajo, arriba) = if i.abajo.get() {
+            (v, Vec::new())
+        } else {
+            (Vec::new(), v)
+        };
+        let _ = i.hilo.send(Orden::Cuotas(abajo));
+        let _ = i.barra.send(OrdenBarra::Cuotas(arriba));
     }
 
     /// Cómo van las apps y la bandeja con el dock en la barra.
@@ -233,6 +303,9 @@ impl Dock {
         let i = &self.inner;
         i.bandeja.poner_en_dock(c.mostrar);
         self.disposicion_barra(c);
+        if i.abajo.replace(c.abajo()) != c.abajo() {
+            self.mandar_cuotas();
+        }
         if i.en_barra.replace(c.arriba()) != c.arriba() {
             self.a_la_barra(&i.piezas.borrow());
             // La bandeja de la barra cambia de íconos (o se vacía): se vuelve a mandar.

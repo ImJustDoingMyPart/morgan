@@ -71,8 +71,6 @@ pub enum Objetivo {
     Glifo(NivelId),
     Nombre(NivelId),
     Slider(NivelId),
-    /// El nombre de la fila de un agente, que despliega sus otras ventanas.
-    Cuota(usize),
     Repro(BotonRepro),
     Limpiar,
     /// Una notificación: sola, o una de un grupo abierto.
@@ -274,7 +272,7 @@ pub struct Datos {
     pub tarjetas: Vec<Tarjeta>,
     pub listas: HashMap<ListaId, Contenido>,
     pub niveles: Vec<Nivel>,
-    pub bateria: Option<super::vista::Cuota>,
+    pub bateria: Option<super::vista::Medidor>,
     pub reproductor: Option<Reproductor>,
     pub iconos: Iconos,
     pub grupos: Vec<Grupo>,
@@ -290,9 +288,6 @@ pub struct Ui {
     /// La lista abierta del grupo del panel, y cómo se despliega cada una.
     pub abierta: Option<ListaId>,
     pub revelados: HashMap<ListaId, Revelado>,
-    /// La fila de cuotas desplegada (su propio grupo).
-    pub cuota: Option<usize>,
-    pub revelados_cuotas: HashMap<usize, Revelado>,
     /// Los grupos de notificaciones abiertos, por clave, y su encabezado.
     pub expandidos: HashSet<String>,
     pub encabezados: HashMap<String, Revelado>,
@@ -355,8 +350,6 @@ impl Ui {
             animos: Animos::default(),
             abierta: None,
             revelados: HashMap::new(),
-            cuota: None,
-            revelados_cuotas: HashMap::new(),
             expandidos: HashSet::new(),
             encabezados: HashMap::new(),
             con_acciones: HashSet::new(),
@@ -455,7 +448,6 @@ impl Ui {
     pub fn anda(&self, ahora: Instant) -> bool {
         self.animos.anda(ahora)
             || self.revelados.values().any(|r| r.anda(ahora))
-            || self.revelados_cuotas.values().any(|r| r.anda(ahora))
             || self.encabezados.values().any(|r| r.anda(ahora))
             || self.revelados_acciones.values().any(|r| r.anda(ahora))
             || self.revelado_qr.anda(ahora)
@@ -485,8 +477,6 @@ impl Ui {
     pub fn cerrar(&mut self) {
         self.abierta = None;
         self.revelados.clear();
-        self.cuota = None;
-        self.revelados_cuotas.clear();
         self.con_acciones.clear();
         self.revelados_acciones.clear();
         self.qr_abierto = None;

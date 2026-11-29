@@ -32,6 +32,7 @@ use morgan_motor::vello::peniko::{Fill, ImageBrush, ImageData};
 
 use super::modelo::{self, Boton};
 use crate::compositor::Espacios;
+use crate::cuotas::Vista;
 
 pub const ALTO: u32 = 28;
 const ROL: u8 = 0;
@@ -58,6 +59,10 @@ const RAYA_ALTO: f64 = 12.0;
 const ENTRE_AVISOS: f64 = 11.0;
 /// La distancia que el espacio de la fuente dejaba entre el glifo de la grabación y su tiempo.
 const ENTRE_GLIFO_Y_TEXTO: f64 = 9.0;
+/// La raya de una cuota bajo su glifo: el fondo, como el canal de los sliders del centro.
+const CANAL_CUOTA: f32 = 0.6;
+/// Una cuota que ya no vale (un dato viejo, una ventana que se renovó): como lo apagado del centro.
+const ATENUADO: f32 = 0.5;
 const APRETADO: f32 = 0.92;
 pub const TRANSICION: Duration = Duration::from_millis(150);
 /// El `Revealer` de la bandeja.
@@ -116,6 +121,8 @@ pub struct Estado {
     pub dock_en_barra: bool,
     /// La clave de la app con su menú abierto.
     pub menu_app: Option<String>,
+    /// Las cuotas de los agentes, cuando no van en el dock.
+    pub cuotas: Vec<Vista>,
 }
 
 pub const TOOLTIP_GRABACION: &str = tr_const!("Grabando la pantalla\nClick: parar");
@@ -141,6 +148,14 @@ impl Estado {
         };
         (!t.is_empty()).then_some(t)
     }
+
+    /// Si `q` muestra un globo al apuntarla: su texto o, en una cuota, el del agente.
+    pub fn con_globo(&self, q: Que, rot: Option<&Rotulos>) -> bool {
+        match q {
+            Que::Cuota(i) => i < self.cuotas.len(),
+            _ => self.tooltip(q, rot).is_some(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +174,8 @@ pub enum Que {
     Flecha,
     Icono(usize),
     Campana,
+    /// La cuota del agente `i` de `Estado::cuotas`.
+    Cuota(usize),
 }
 
 impl Que {
@@ -180,6 +197,8 @@ pub struct Rotulos {
     flecha: Layout<u8>,
     privacidad: Vec<Layout<u8>>,
     grabacion: Option<Partes>,
+    /// El glifo de cada agente y lo que falta para que se renueve, como la fecha.
+    cuotas: Vec<(Layout<u8>, Option<Layout<u8>>)>,
     /// Las apps de esta salida, en orden; junto a su workspace, agrupadas por él.
     pub apps: Vec<Entrada>,
     por_espacio: bool,
@@ -272,6 +291,16 @@ impl Rotulos {
                 .grabacion
                 .as_deref()
                 .map(|g| partes(t, &["󰑋", g], &[ENTRE_GLIFO_Y_TEXTO])),
+            cuotas: e
+                .cuotas
+                .iter()
+                .map(|v| {
+                    let glifo = t.armar(&[(v.agente.glifo(), ROL)], PX, escala);
+                    let tiempo = (!v.tiempo.is_empty())
+                        .then(|| t.armar_con_peso(&[(&v.tiempo, ROL)], pt(10.0), 500.0, escala));
+                    (glifo, tiempo)
+                })
+                .collect(),
             apps,
             por_espacio: e.por_espacio,
             bandeja_fija: e.bandeja_fija,
@@ -360,6 +389,10 @@ pub struct Lugar {
     estados: Vec<Rect>,
     /// La caja de cada pedazo de la grabación.
     grabacion: Vec<Rect>,
+    /// De cada cuota, la tinta del glifo y la caja de su tiempo.
+    cuotas: Vec<(Rect, Option<Rect>)>,
+    /// La raya que aparta las cuotas de lo que sigue a la derecha.
+    raya_cuotas: Option<Rect>,
     /// La raya entre los workspaces y la tira de apps.
     raya_apps: Option<Rect>,
     /// La raya que cierra la bandeja, con el dock en la barra: se desliza con ella.
@@ -470,6 +503,8 @@ pub fn ubicar(ancho: f64, rot: &Rotulos, iconos: usize, revelado: f64) -> Lugar 
         reloj: [Rect::ZERO; 3],
         estados: Vec::new(),
         grabacion: Vec::new(),
+        cuotas: Vec::new(),
+        raya_cuotas: None,
         raya_apps: None,
         raya_bandeja: None,
         raya_avisos: None,
@@ -598,6 +633,33 @@ pub fn ubicar(ancho: f64, rot: &Rotulos, iconos: usize, revelado: f64) -> Lugar 
         (lugar.revelador, lugar.cajon) = (revelador, cajon);
         lugar
     };
+    // Las cuotas, a la izquierda de todo lo de la derecha y apartadas por una raya: cada una, el
+    // glifo y su tiempo a la distancia de los de la grabación.
+    if !rot.cuotas.is_empty() {
+        let r = raya((lugar.borde - ENTRE_AVISOS).round() - 1.0, h);
+        l.raya_cuotas = Some(r);
+        let mut borde = r.x0;
+        let medio = ENTRE_AVISOS / 2.0;
+        for (i, (glifo, tiempo)) in rot.cuotas.iter().enumerate().rev() {
+            let derecha = borde - ENTRE_AVISOS;
+            let (caja_t, antes) = match tiempo {
+                Some(t) => {
+                    let (c, izq) = rot.rotulo_hasta(t, derecha, h - 2.0);
+                    (Some(c), izq - ENTRE_GLIFO_Y_TEXTO)
+                }
+                None => (None, derecha),
+            };
+            let (caja_g, izq) = rot.glifo_hasta(glifo, antes, h);
+            piezas.push(Pieza {
+                que: Que::Cuota(i),
+                caja: Rect::new(izq - medio, 0.0, derecha + medio, h),
+                contenido: Rect::new(izq, 0.0, derecha, h),
+            });
+            l.cuotas.push((caja_g, caja_t));
+            borde = izq;
+        }
+        l.cuotas.reverse();
+    }
     Lugar {
         piezas,
         cajon: lugar.cajon,
@@ -785,7 +847,10 @@ impl Pintura<'_> {
             None,
             &Rect::new(0.0, 0.0, f64::from(ancho), f64::from(alto)),
         );
-        for r in [self.lugar.raya_apps, self.lugar.raya_avisos].into_iter().flatten() {
+        for r in [self.lugar.raya_apps, self.lugar.raya_avisos, self.lugar.raya_cuotas]
+            .into_iter()
+            .flatten()
+        {
             s.fill(Fill::NonZero, tr, pincel(&p.outline_variant), None, &r);
         }
         // La de la bandeja se ve lo que se ve la bandeja.
@@ -949,6 +1014,7 @@ impl Pintura<'_> {
                         texto_en(s, l, *r, escala, t, p.error, true);
                     }
                 }
+                Que::Cuota(i) => self.pintar_cuota(s, i, hv, escala, t, tr),
                 Que::Grabacion => {
                     if let Some(partes) = &self.rotulos.grabacion {
                         let c = opaco(&p.error, self.latido);
@@ -958,6 +1024,59 @@ impl Pintura<'_> {
                     }
                 }
             }
+        }
+    }
+}
+
+impl Pintura<'_> {
+    /// El glifo del agente como un ícono de la bandeja (descansa al 0,8), su tiempo como la fecha
+    /// y debajo del glifo, en el lugar de la raya de la app enfocada, lo que queda.
+    fn pintar_cuota(&self, s: &mut Scene, i: usize, hv: f32, escala: f64, t: Affine, tr: Affine) {
+        let p = self.paleta;
+        let (Some(v), Some((glifo, tiempo)), Some((cg, ct))) = (
+            self.estado.cuotas.get(i),
+            self.rotulos.cuotas.get(i),
+            self.lugar.cuotas.get(i),
+        ) else {
+            return;
+        };
+        let a = if v.viejo || v.fraccion.is_none() {
+            ATENUADO
+        } else {
+            1.0
+        };
+        let (c_glifo, c_tiempo) = if v.alerta {
+            (p.error, p.error)
+        } else {
+            (
+                opaco(&p.on_surface, 0.8 + 0.2 * hv),
+                mezclar(&p.on_surface, &p.primary, hv),
+            )
+        };
+        texto_en(s, glifo, *cg, escala, t, opaco(&c_glifo, a), true);
+        if let (Some(l), Some(r)) = (tiempo, ct) {
+            texto_en(s, l, *r, escala, t, opaco(&c_tiempo, a), false);
+        }
+        let Some(f) = v.fraccion else { return };
+        let h = f64::from(ALTO);
+        let (w, g) = RAYA_FOCO;
+        let cx = cg.center().x.round();
+        let canal = Rect::new(cx - w / 2.0, h - 2.0 - g, cx + w / 2.0, h - 2.0);
+        let radio = g / 2.0;
+        s.fill(
+            Fill::NonZero,
+            tr,
+            pincel(&opaco(&p.outline_variant, CANAL_CUOTA * a)),
+            None,
+            &RoundedRect::from_rect(canal, radio),
+        );
+        let lleno = Rect::new(canal.x0, canal.y0, canal.x0 + (w * f.clamp(0.0, 1.0)).max(g), canal.y1);
+        let rr = RoundedRect::from_rect(lleno, radio);
+        if v.alerta {
+            s.fill(Fill::NonZero, tr, pincel(&opaco(&p.error, a)), None, &rr);
+        } else {
+            let d = degrade_horizontal(canal, opaco(&p.primary, a), opaco(&p.tertiary, a));
+            s.fill(Fill::NonZero, tr, &d, None, &rr);
         }
     }
 }

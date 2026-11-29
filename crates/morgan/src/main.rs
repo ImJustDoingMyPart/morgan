@@ -23,6 +23,7 @@ mod centro;
 mod comando;
 mod config;
 mod cuotas;
+mod globo_cuotas;
 mod deslizable;
 mod dispositivos;
 mod dock;

@@ -74,7 +74,7 @@ pub enum Orden {
     Lista(ListaId, Contenido),
     Niveles(Vec<Nivel>),
     /// La fila de la batería, al final de los niveles; `None` sin batería.
-    Bateria(Option<super::vista::Cuota>),
+    Bateria(Option<super::vista::Medidor>),
     Reproductor(Option<Reproductor>),
     Iconos(Iconos),
     Avisos(Vec<Grupo>),
@@ -1956,7 +1956,6 @@ fn campo_de(c: &Contenido) -> Option<u64> {
                 .filter(|c| c.caja.is_some())
                 .map(|c| c.generacion)
         }),
-        Contenido::Cuotas(_) => None,
     }
 }
 

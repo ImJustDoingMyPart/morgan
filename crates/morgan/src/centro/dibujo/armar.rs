@@ -1,5 +1,5 @@
 //! Dónde cae cada cosa del panel arriba de las notificaciones, y con qué color: las tarjetas y
-//! sus listas, los niveles, las cuotas y el reproductor. Cada cuadro, de arriba abajo.
+//! sus listas, los niveles y el reproductor. Cada cuadro, de arriba abajo.
 
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,7 @@ use super::trazo::{Degrade, Trazo};
 use super::{ANCHO, ENTRE, Hoja, Objetivo, RADIO, Ui};
 use crate::centro::marquesina;
 use crate::centro::vista::{
-    BotonCampo, BotonRepro, Contenido, Cuota, ListaId, Nivel, Opcion, Toque, VistaQr,
+    BotonCampo, BotonRepro, Contenido, ListaId, Medidor, Nivel, Opcion, Toque, VistaQr,
 };
 
 /// La tarjeta: 8 de relleno, el cuadrito de 36 y 10 hasta el texto.
@@ -283,7 +283,6 @@ impl Ui {
                 }
                 self.armar_opciones(&mut sub, l, &ops, ancho, lado, ahora)
             }
-            Contenido::Cuotas(filas) => self.armar_cuotas(&mut sub, &filas, ancho, ahora),
         };
         let v = visto(alto, f);
         // Se despliega hacia abajo: lo de abajo asoma primero.
@@ -487,7 +486,7 @@ impl Ui {
     // ── Niveles ──
 
     /// Tres cajas, cada una solo si tiene algo: el audio (salida, apps, micrófono), el brillo y
-    /// la batería (a la vista como un nivel, con la barra de las cuotas: no se arrastra).
+    /// la batería (a la vista como un nivel, con la barra del OSD: no se arrastra).
     fn armar_niveles(&mut self, h: &mut Hoja, y0: f64, ahora: Instant) -> f64 {
         let (brillo, audio): (Vec<Nivel>, Vec<Nivel>) = self
             .datos
@@ -509,7 +508,7 @@ impl Ui {
         }
         if let Some(c) = &bateria {
             y = self.caja_de_niveles(h, y + ENTRE, |ui, h, y| {
-                ui.armar_cuota(h, c, None, 8.0, ANCHO - 16.0, y, ahora)
+                ui.armar_medidor(h, c, 8.0, ANCHO - 16.0, y)
             });
         }
         y
@@ -758,64 +757,14 @@ impl Ui {
         f64::from(t.valor(ahora))
     }
 
-    // ── Cuotas ──
-
-    /// La caja de las cuotas (`cc-niveles`, con 8 arriba) con una fila por agente y sus otras
-    /// ventanas desplegables; devuelve el alto.
-    fn armar_cuotas(&mut self, h: &mut Hoja, filas: &[Cuota], ancho: f64, ahora: Instant) -> f64 {
-        let top = ENTRE;
-        let inicio = h.trazos.len();
-        let mut y = top + 4.0;
-        for (i, c) in filas.iter().enumerate() {
-            let tocable = !c.otras.is_empty();
-            y = self.armar_cuota(h, c, tocable.then_some(i), 8.0, ancho - 16.0, y, ahora);
-            let f = self
-                .revelados_cuotas
-                .get(&i)
-                .map_or(0.0, |r| r.valor(ahora));
-            if f > 0.0 && tocable {
-                let mut sub = Hoja::default();
-                let mut sy = ENTRE + 4.0;
-                for o in &c.otras {
-                    sy = self.armar_cuota(&mut sub, o, None, 0.0, ancho - 16.0, sy, ahora);
-                }
-                sy += 4.0;
-                sub.trazos.insert(
-                    0,
-                    Trazo::Caja {
-                        r: Rect::new(0.0, ENTRE, ancho - 16.0, sy),
-                        radio: RADIO,
-                        color: op(&self.paleta.on_surface, 0.04),
-                    },
-                );
-                let v = visto(sy, f);
-                h.incrustar(sub, 8.0, y + v - sy, Rect::new(0.0, y, ancho, y + v));
-                y += v;
-            }
-        }
-        y += 4.0;
-        h.trazos.insert(
-            inicio,
-            Trazo::Caja {
-                r: Rect::new(0.0, top, ancho, y),
-                radio: RADIO,
-                color: op(&self.paleta.on_surface, 0.06),
-            },
-        );
-        y
-    }
-
-    /// Una fila de cuotas: un nivel con el canal del slider, sin perilla.
-    #[allow(clippy::too_many_arguments)]
-    fn armar_cuota(
+    /// Un medidor: un nivel con el canal del slider, sin perilla.
+    fn armar_medidor(
         &mut self,
         h: &mut Hoja,
-        c: &Cuota,
-        tocable: Option<usize>,
+        c: &Medidor,
         x: f64,
         ancho: f64,
         y0: f64,
-        ahora: Instant,
     ) -> f64 {
         let p = self.paleta;
         let y = y0 + 4.0;
@@ -838,33 +787,12 @@ impl Ui {
         let lh = self.alto(&nombre).max(self.alto(&lp));
         let alto_col = lh + 2.0 + ESCALA_ALTO;
         let cy = y + ((CUADRO - alto_col) / 2.0).floor();
-        let r_nombre = Rect::new(cx, cy, cx + self.ancho(&nombre), cy + lh);
-        // Como el nombre de un nivel: con el puntero o la lista abierta sube la opacidad, y
-        // apretado se achica.
-        let (color_nombre, escala) = match tocable {
-            Some(i) => {
-                let o = Objetivo::Cuota(i);
-                h.objetivo(o, r_nombre, true);
-                let l = if self.cuota == Some(i) {
-                    1.0
-                } else {
-                    self.luz(o, ahora)
-                };
-                (
-                    op(&p.on_surface, 0.5 + 0.5 * l),
-                    self.animos.escala(o, ahora),
-                )
-            }
-            None => (op(&p.on_surface, 0.5), 1.0),
-        };
-        h.trazos.push(Trazo::escalar(r_nombre, escala));
         h.trazos.push(Trazo::Texto {
             l: nombre,
             x: cx,
             y: cy,
-            color: color_nombre,
+            color: op(&p.on_surface, 0.5),
         });
-        h.trazos.push(Trazo::Fin);
         if let Some(r) = renueva {
             h.trazos.push(Trazo::Texto {
                 l: r,

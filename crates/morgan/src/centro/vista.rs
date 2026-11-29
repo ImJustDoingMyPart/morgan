@@ -16,7 +16,6 @@ pub enum ListaId {
     Bluetooth,
     Energia,
     Luz,
-    Cuotas,
     Sesion,
     Salida,
     Microfono,
@@ -149,7 +148,6 @@ pub struct Caja {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Contenido {
     Opciones(Vec<Opcion>),
-    Cuotas(Vec<Cuota>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -170,9 +168,9 @@ pub struct Nivel {
     pub mover: Id,
 }
 
-/// Una fila de las cuotas de IA: un nivel con la barra del OSD en lugar del slider.
+/// Un nivel con la barra del OSD en lugar del slider, que no se arrastra: la batería.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Cuota {
+pub struct Medidor {
     pub glifo: String,
     pub nombre: String,
     pub renueva: String,
@@ -180,8 +178,6 @@ pub struct Cuota {
     pub fraccion: f64,
     pub apagada: bool,
     pub alerta: bool,
-    /// Las otras ventanas del agente, que despliega un click en el nombre.
-    pub otras: Vec<Cuota>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

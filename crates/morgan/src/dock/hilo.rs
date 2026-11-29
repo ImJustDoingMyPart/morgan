@@ -36,11 +36,13 @@ use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_surface};
 use wayland_client::{Connection, QueueHandle};
 
-use super::dibujo::{self, GLOBO_MARGEN, Rotulos};
+use super::dibujo::{self, GLOBO_MARGEN, Rotulos, RotulosCuota};
 use super::modelo::{
     ALTO_CAPA, Disposicion, Pieza, Seccion, ZONA, corrida, destino, disponer, entran, tope, tramo,
 };
+use crate::cuotas::Vista;
 use crate::deslizable::ARRANQUE;
+use crate::globo_cuotas;
 use crate::lamina::Lamina;
 
 const BTN_IZQUIERDO: u32 = 0x110;
@@ -74,6 +76,8 @@ pub enum Orden {
     },
     /// Se cerró el menú número tal (o no llegó a abrirse).
     MenuCerrado(u32),
+    /// Las cuotas de los agentes, que van al final; vacío con el dock en la barra.
+    Cuotas(Vec<Vista>),
 }
 
 /// Lo que se tocó, para el hilo de GTK.
@@ -142,6 +146,9 @@ struct Ventana {
     arrastre: Option<Arrastre>,
     /// Las apps de `visibles`, para saber si cambiaron aunque cambien los índices.
     claves: Vec<String>,
+    /// Los textos de las cuotas, armados para `escala_cuotas` (0: hay que rearmarlos).
+    rotulos_cuotas: Vec<RotulosCuota>,
+    escala_cuotas: i32,
 }
 
 /// Una app apretada con el botón izquierdo; pasado `ARRANQUE` se mueve con el puntero.
@@ -154,11 +161,47 @@ struct Arrastre {
     a: usize,
 }
 
+/// Lo que muestra el globo: una app y sus ventanas, o la cuota de un agente. Hay uno solo a la
+/// vez: lo que mide no importa.
+#[allow(clippy::large_enum_variant)]
+enum Contenido {
+    App(Rotulos),
+    Cuota(globo_cuotas::Globo),
+}
+
+impl Contenido {
+    fn tam(&self) -> (u32, u32) {
+        match self {
+            Contenido::App(r) => r.tam,
+            Contenido::Cuota(g) => g.tam(),
+        }
+    }
+
+    fn cuantas(&self) -> usize {
+        match self {
+            Contenido::App(r) => r.cuantas(),
+            Contenido::Cuota(_) => 0,
+        }
+    }
+
+    fn fila_en(&self, x: f64, y: f64) -> Option<usize> {
+        match self {
+            Contenido::App(r) => r.fila_en(x, y),
+            Contenido::Cuota(_) => None,
+        }
+    }
+}
+
+/// La clave del globo de un agente: no choca con la de ninguna app (`.desktop` o clase).
+fn clave_cuota(v: &Vista) -> String {
+    format!("cuota:{}", v.agente.nombre()) // no-tr
+}
+
 struct Globo {
     lamina: Lamina,
     capa: LayerSurface,
     clave: String,
-    rotulos: Rotulos,
+    rotulos: Contenido,
     encima: Option<usize>,
     tintes: Vec<Transicion>,
 }
@@ -205,6 +248,7 @@ struct Hilo {
     opacidad: f32,
     borde: Borde,
     datos: Datos,
+    cuotas: Vec<Vista>,
     mostrar: bool,
     ocultar: bool,
     juego: bool,
@@ -260,6 +304,7 @@ fn correr(
             piezas: Vec::new(),
             iconos: Vec::new(),
         },
+        cuotas: Vec::new(),
         mostrar: a.mostrar,
         ocultar: a.ocultar,
         juego: false,
@@ -308,6 +353,13 @@ impl Hilo {
                     self.quitar_capas();
                 }
                 self.sincronizar();
+            }
+            Orden::Cuotas(c) => {
+                self.cuotas = c;
+                for v in &mut self.ventanas {
+                    v.escala_cuotas = 0;
+                }
+                self.rehacer();
             }
             Orden::MenuCerrado(n) => {
                 if self.menu == Some(n) {
@@ -380,6 +432,8 @@ impl Hilo {
             corridas: Vec::new(),
             arrastre: None,
             claves: Vec::new(),
+            rotulos_cuotas: Vec::new(),
+            escala_cuotas: 0,
         });
     }
 
@@ -391,14 +445,22 @@ impl Hilo {
         // El globo abierto se rearma con lo nuevo; si su app ya no está, se va.
         if let Some(g) = &self.globo {
             let clave = g.clave.clone();
-            let pieza = self.datos.piezas.iter().find(|p| p.clave == clave).cloned();
-            match pieza {
-                Some(p) => {
-                    let escala = self.globo.as_ref().map_or(1.0, |g| g.lamina.escala as f32);
-                    let r = Rotulos::armar(&mut self.textos, &p, escala);
-                    let tam = r.tam;
+            let escala = g.lamina.escala as f32;
+            let nuevo = match self.datos.piezas.iter().find(|p| p.clave == clave) {
+                Some(p) => Some(Contenido::App(Rotulos::armar(&mut self.textos, p, escala))),
+                None => self
+                    .cuotas
+                    .iter()
+                    .find(|v| clave_cuota(v) == clave)
+                    .map(|v| {
+                        Contenido::Cuota(globo_cuotas::Globo::armar(&mut self.textos, v, escala))
+                    }),
+            };
+            match nuevo {
+                Some(r) => {
+                    let tam = r.tam();
                     if let Some(g) = &mut self.globo {
-                        if tam != g.rotulos.tam {
+                        if tam != g.rotulos.tam() {
                             g.capa.set_size(tam.0, tam.1);
                             g.capa.commit();
                             g.lamina.tam = tam;
@@ -418,7 +480,8 @@ impl Hilo {
         let piezas = &self.datos.piezas;
         let v = &mut self.ventanas[i];
         let ancho = f64::from(v.lamina.tam.0);
-        v.visibles = entran(piezas, tope(ancho));
+        let cuotas = self.cuotas.len();
+        v.visibles = entran(piezas, tope(ancho, cuotas));
         let claves: Vec<String> = v
             .visibles
             .iter()
@@ -435,10 +498,11 @@ impl Hilo {
             .iter()
             .map(|&p| piezas[p].seccion == Seccion::Bandeja)
             .collect();
-        v.disposicion = disponer(ancho, &bandeja);
-        v.tintes.resize(v.visibles.len(), Transicion::new(0.0));
+        v.disposicion = disponer(ancho, &bandeja, cuotas);
+        v.tintes
+            .resize(v.visibles.len() + cuotas, Transicion::new(0.0));
         v.corridas.resize(v.visibles.len(), Transicion::new(0.0));
-        v.encima = v.encima.filter(|&e| e < v.visibles.len());
+        v.encima = v.encima.filter(|&e| e < v.visibles.len() + cuotas);
         v.lamina.sucio = true;
         Self::poner_region(&self.compositor, v);
     }
@@ -488,22 +552,33 @@ impl Hilo {
         let Some(v) = self.ventanas.get(i) else {
             return;
         };
-        let (Some(&p), Some(c)) = (v.visibles.get(celda), v.disposicion.celdas.get(celda)) else {
-            return;
-        };
-        let Some(pieza) = self.datos.piezas.get(p) else {
+        let Some(c) = v.disposicion.celdas.get(celda) else {
             return;
         };
         let escala = v.lamina.escala.max(1);
-        let rotulos = Rotulos::armar(&mut self.textos, pieza, escala as f32);
-        let tam = rotulos.tam;
+        let (rotulos, clave) = match v.visibles.get(celda) {
+            Some(&p) => {
+                let Some(pieza) = self.datos.piezas.get(p) else {
+                    return;
+                };
+                let r = Rotulos::armar(&mut self.textos, pieza, escala as f32);
+                (Contenido::App(r), pieza.clave.clone())
+            }
+            None => {
+                let Some(q) = self.cuotas.get(celda - v.visibles.len()) else {
+                    return;
+                };
+                let g = globo_cuotas::Globo::armar(&mut self.textos, q, escala as f32);
+                (Contenido::Cuota(g), clave_cuota(q))
+            }
+        };
+        let tam = rotulos.tam();
         let tintes = vec![Transicion::new(0.0); rotulos.cuantas()];
         let ancho_salida = i32::try_from(v.lamina.tam.0).unwrap_or(i32::MAX);
         let izquierda =
             (c.center().x as i32 - tam.0 as i32 / 2).clamp(0, (ancho_salida - tam.0 as i32).max(0));
         let abajo = ZONA as i32 + ENCIMA_DE_LA_ISLA - GLOBO_MARGEN as i32;
         let salida = v.salida.clone();
-        let clave = pieza.clave.clone();
 
         let wl = self.compositor.create_surface(&self.qh);
         let capa = self.capas.create_layer_surface(
@@ -593,6 +668,8 @@ impl Hilo {
             opacidad,
             borde,
             datos,
+            cuotas,
+            textos,
             qh,
             conn,
             ..
@@ -621,10 +698,20 @@ impl Hilo {
                 .iter()
                 .filter_map(|&i| Some((datos.piezas.get(i)?, datos.iconos.get(i)?)))
                 .collect();
+            if v.escala_cuotas != v.lamina.escala {
+                v.rotulos_cuotas = cuotas
+                    .iter()
+                    .map(|q| RotulosCuota::armar(textos, q, v.lamina.escala as f32))
+                    .collect();
+                v.escala_cuotas = v.lamina.escala;
+            }
+            let de_cuotas: Vec<(&Vista, &RotulosCuota)> =
+                cuotas.iter().zip(&v.rotulos_cuotas).collect();
             dibujo::pintar_dock(
                 escena,
                 &v.disposicion,
                 &piezas,
+                &de_cuotas,
                 &tintes,
                 &corridas,
                 arriba,
@@ -646,14 +733,13 @@ impl Hilo {
             && g.lamina.lista()
         {
             let tintes: Vec<f32> = g.tintes.iter().map(|t| t.valor(ahora)).collect();
-            dibujo::pintar_globo(
-                escena,
-                &g.rotulos,
-                &tintes,
-                paleta,
-                *opacidad,
-                f64::from(g.lamina.escala),
-            );
+            let escala = f64::from(g.lamina.escala);
+            match &g.rotulos {
+                Contenido::App(r) => {
+                    dibujo::pintar_globo(escena, r, &tintes, paleta, *opacidad, escala);
+                }
+                Contenido::Cuota(c) => c.pintar(escena, paleta, *opacidad, escala),
+            }
             g.lamina.presentar(gpu, escena, g.capa.wl_surface(), qh);
             g.lamina.sucio = g.tintes.iter().any(|t| t.anda(ahora));
         }
@@ -722,7 +808,8 @@ impl Hilo {
             PointerEventKind::Press { button, .. } if button == BTN_DERECHO => self.menu(i),
             PointerEventKind::Press { button, .. } if button == BTN_IZQUIERDO => {
                 let v = &mut self.ventanas[i];
-                v.arrastre = v.encima.map(|de| Arrastre {
+                let apps = v.visibles.len();
+                v.arrastre = v.encima.filter(|&e| e < apps).map(|de| Arrastre {
                     de,
                     x0: x,
                     dx: 0.0,

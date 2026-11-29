@@ -41,7 +41,7 @@ use crate::toasts::Toasts;
 use acciones::{Acciones, Parte};
 use hilo::Orden;
 use vista::{
-    BotonCampo, BotonRepro, Caja, Campo, Contenido, Cuota, Deslizar, Evento, EventoToast, ListaId,
+    BotonCampo, BotonRepro, Caja, Campo, Contenido, Deslizar, Medidor, Evento, EventoToast, ListaId,
     Nivel, NivelId, Opcion, Tarjeta, Toque,
 };
 
@@ -66,8 +66,7 @@ const NO_MOLESTAR: usize = 2;
 const CAFFEINE: usize = 3;
 const LUZ: usize = 4;
 const ENERGIA: usize = 5;
-const CUOTAS: usize = 6;
-const SESION: usize = 7;
+const SESION: usize = 6;
 
 #[derive(Clone)]
 pub struct Centro {
@@ -117,7 +116,6 @@ struct Inner {
     entradas_vistas: RefCell<String>,
     apps_vistas: RefCell<HashMap<u32, String>>,
     ocultas: RefCell<Vec<String>>,
-    reloj: RefCell<Option<glib::SourceId>>,
     escuchar: RefCell<Option<glib::JoinHandle<()>>>,
     /// El menú de la bandeja abierto: qué hacer al elegir y al cerrarse.
     menu: RefCell<Option<MenuAbierto>>,
@@ -232,7 +230,6 @@ impl Centro {
             entradas_vistas: RefCell::default(),
             apps_vistas: RefCell::default(),
             ocultas: RefCell::default(),
-            reloj: RefCell::default(),
             escuchar: RefCell::default(),
             menu: RefCell::default(),
             al_launcher: RefCell::default(),
@@ -373,18 +370,8 @@ impl Centro {
         self.leer_comandos();
         self.marcar_no_molestar();
         self.pintar_sesion();
-        self.pintar_cuotas();
         self.mandar_avisos();
         self.mandar(Orden::Abrir { sesion });
-        // Las cuotas siguen al reloj mientras se mira.
-        let yo = self.clone();
-        let id = glib::timeout_add_seconds_local(60, move || {
-            yo.pintar_cuotas();
-            glib::ControlFlow::Continue
-        });
-        if let Some(viejo) = i.reloj.replace(Some(id)) {
-            viejo.remove();
-        }
         self.avisar(true);
     }
 
@@ -416,9 +403,6 @@ impl Centro {
         i.bluetooth.cerrar();
         i.energia.cerrar();
         i.mpris.cerrar();
-        if let Some(id) = i.reloj.take() {
-            id.remove();
-        }
         i.lista.barrer_previas();
     }
 
@@ -577,14 +561,12 @@ impl Centro {
             interruptor("󰅶", tr!("Caffeine"), caffeine),
             lista("󰖔", tr!("Luz nocturna"), ListaId::Luz),
             lista("󰾅", tr!("Energía"), ListaId::Energia),
-            lista("󰊚", tr!("Cuotas de IA"), ListaId::Cuotas),
             lista("󰐥", tr!("Sesión"), ListaId::Sesion),
         ]);
         self.marcar_no_molestar();
         self.pintar_caffeine();
         self.pintar_luz();
         self.pintar_sesion();
-        self.pintar_cuotas();
         self.llenar_sesion();
         self.mandar_iconos();
         self.conectar();
@@ -816,55 +798,6 @@ impl Centro {
             .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
             .unwrap_or_default();
         self.poner_tarjeta(SESION, &resumen::sesion(segundos as u64), false);
-    }
-
-    fn pintar_cuotas(&self) {
-        use crate::cuotas;
-        let ahora = cuotas::ahora();
-        let lecturas: Vec<_> = cuotas::AGENTES
-            .into_iter()
-            .map(|a| (a, cuotas::leer(a)))
-            .collect();
-        let fila = |p: cuotas::Pintura, otras: Vec<Cuota>| Cuota {
-            glifo: p.glifo.into(),
-            nombre: p.nombre,
-            renueva: p.renueva,
-            porcentaje: p.porcentaje,
-            fraccion: p.fraccion,
-            apagada: p.apagada,
-            alerta: p.alerta,
-            otras,
-        };
-        let filas = lecturas
-            .iter()
-            .map(|(agente, l)| match cuotas::principal(l) {
-                None => fila(cuotas::sin_datos(*agente), Vec::new()),
-                Some(i) => {
-                    let otras = l
-                        .ventanas
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, _)| *j != i)
-                        .map(|(_, v)| fila(cuotas::pintar(v, None, ahora), Vec::new()))
-                        .collect();
-                    fila(
-                        cuotas::pintar(&l.ventanas[i], Some((*agente, l.observada)), ahora),
-                        otras,
-                    )
-                }
-            })
-            .collect();
-        self.mandar(Orden::Lista(ListaId::Cuotas, Contenido::Cuotas(filas)));
-        let (estado, alerta) = cuotas::resumen(&lecturas, ahora);
-        self.poner_tarjeta(
-            CUOTAS,
-            &resumen::Resumen {
-                glifo: "󰊚",
-                estado,
-                encendida: false,
-            },
-            alerta,
-        );
     }
 
     fn marcar_no_molestar(&self) {
@@ -1577,10 +1510,10 @@ impl Centro {
     }
 }
 
-/// La batería como una fila de las cuotas: glifo, «Batería» (o si carga), lo que falta y el
+/// La batería como un medidor: glifo, «Batería» (o si carga), lo que falta y el
 /// porcentaje; en alerta cuando UPower la da por baja.
-fn fila_bateria(e: &crate::bateria::Estado) -> Cuota {
-    Cuota {
+fn fila_bateria(e: &crate::bateria::Estado) -> Medidor {
+    Medidor {
         glifo: e.glifo().into(),
         nombre: e.nombre().into(),
         renueva: e.detalle(),
@@ -1588,6 +1521,5 @@ fn fila_bateria(e: &crate::bateria::Estado) -> Cuota {
         fraccion: e.porcentaje / 100.0,
         apagada: false,
         alerta: e.baja,
-        otras: Vec::new(),
     }
 }

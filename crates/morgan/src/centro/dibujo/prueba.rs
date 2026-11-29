@@ -45,13 +45,6 @@ fn tarjetas() -> Vec<Tarjeta> {
             Toque::Lista(ListaId::Energia),
         ),
         t(
-            "󰊚",
-            "Cuotas de IA",
-            "Claude: 65%",
-            false,
-            Toque::Lista(ListaId::Cuotas),
-        ),
-        t(
             "󰐥",
             "Sesión",
             "3 h encendida",

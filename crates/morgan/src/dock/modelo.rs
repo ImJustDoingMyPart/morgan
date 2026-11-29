@@ -290,9 +290,14 @@ pub fn corrida(j: usize, de: usize, a: usize) -> usize {
     }
 }
 
-/// Cuántas celdas entran en una salida de `ancho`.
-pub fn tope(ancho: f64) -> usize {
-    let libre = ancho - 2.0 * (MARGEN + RELLENO_X) - (2.0 * ENTRE_RAYA + 1.0);
+/// Cuántas celdas de apps entran en una salida de `ancho`, con `cuotas` celdas de cuotas al final
+/// (que van siempre, apartadas por su raya).
+pub fn tope(ancho: f64, cuotas: usize) -> usize {
+    let rayas = if cuotas > 0 { 2.0 } else { 1.0 };
+    let libre = ancho
+        - 2.0 * (MARGEN + RELLENO_X)
+        - rayas * (2.0 * ENTRE_RAYA + 1.0)
+        - cuotas as f64 * (CELDA_ANCHO + ENTRE_CELDAS);
     (((libre + ENTRE_CELDAS) / (CELDA_ANCHO + ENTRE_CELDAS))
         .floor()
         .max(0.0)) as usize
@@ -320,48 +325,64 @@ pub fn entran(piezas: &[Pieza], tope: usize) -> Vec<usize> {
 pub struct Disposicion {
     /// La caja del fondo; vacía si no hay nada que mostrar.
     pub isla: Option<Rect>,
+    /// Las de las apps y la bandeja, y al final las de las cuotas.
     pub celdas: Vec<Rect>,
-    /// La x de la raya.
+    /// La x de la raya de la bandeja.
     pub raya: Option<f64>,
+    /// La x de la raya que aparta las cuotas.
+    pub raya_cuotas: Option<f64>,
 }
 
 /// La isla centrada abajo en una capa de `ancho`, con una celda por cada una de `bandeja`
-/// (si es de la sección de la bandeja, que va al final).
-pub fn disponer(ancho: f64, bandeja: &[bool]) -> Disposicion {
-    if bandeja.is_empty() {
+/// (si es de la sección de la bandeja, que va al final) y `cuotas` celdas más, después de otra
+/// raya.
+pub fn disponer(ancho: f64, bandeja: &[bool], cuotas: usize) -> Disposicion {
+    if bandeja.is_empty() && cuotas == 0 {
         return Disposicion::default();
     }
     let con_raya = bandeja.iter().any(|b| !*b) && bandeja.iter().any(|b| *b);
-    let n = bandeja.len() as f64;
+    let raya_cuotas = cuotas > 0 && !bandeja.is_empty();
+    let n = (bandeja.len() + cuotas) as f64;
+    let por_raya = 2.0 * ENTRE_RAYA + 1.0 - ENTRE_CELDAS;
     let w = 2.0 * RELLENO_X
         + n * CELDA_ANCHO
         + (n - 1.0) * ENTRE_CELDAS
-        + if con_raya {
-            2.0 * ENTRE_RAYA + 1.0 - ENTRE_CELDAS
-        } else {
-            0.0
-        };
+        + if con_raya { por_raya } else { 0.0 }
+        + if raya_cuotas { por_raya } else { 0.0 };
     let x0 = ((ancho - w) / 2.0).floor();
     let y0 = MARGEN;
     let isla = Rect::new(x0, y0, x0 + w, y0 + ALTO_ISLA);
-    let mut raya = None;
+    let y = y0 + RELLENO_ARRIBA;
+    let mut d = Disposicion {
+        isla: Some(isla),
+        celdas: Vec::with_capacity(bandeja.len() + cuotas),
+        raya: None,
+        raya_cuotas: None,
+    };
     let mut x = x0 + RELLENO_X;
-    let mut celdas = Vec::with_capacity(bandeja.len());
+    let celda = |x: &mut f64, d: &mut Disposicion| {
+        d.celdas
+            .push(Rect::new(*x, y, *x + CELDA_ANCHO, y + CELDA_ALTO));
+        *x += CELDA_ANCHO + ENTRE_CELDAS;
+    };
+    let raya = |x: &mut f64| {
+        let r = *x - ENTRE_CELDAS + ENTRE_RAYA;
+        *x = r + 1.0 + ENTRE_RAYA;
+        r
+    };
     for (i, b) in bandeja.iter().enumerate() {
         if con_raya && i > 0 && !bandeja[i - 1] && *b {
-            let r = x - ENTRE_CELDAS + ENTRE_RAYA;
-            raya = Some(r);
-            x = r + 1.0 + ENTRE_RAYA;
+            d.raya = Some(raya(&mut x));
         }
-        let y = y0 + RELLENO_ARRIBA;
-        celdas.push(Rect::new(x, y, x + CELDA_ANCHO, y + CELDA_ALTO));
-        x += CELDA_ANCHO + ENTRE_CELDAS;
+        celda(&mut x, &mut d);
     }
-    Disposicion {
-        isla: Some(isla),
-        celdas,
-        raya,
+    if raya_cuotas {
+        d.raya_cuotas = Some(raya(&mut x));
     }
+    for _ in 0..cuotas {
+        celda(&mut x, &mut d);
+    }
+    d
 }
 
 impl Disposicion {
@@ -687,7 +708,7 @@ mod tests {
 
     #[test]
     fn la_isla_queda_centrada_y_las_celdas_adentro() {
-        let d = disponer(1000.0, &[false, false, true]);
+        let d = disponer(1000.0, &[false, false, true], 0);
         let isla = d.isla.unwrap();
         assert!((isla.x0 - (1000.0 - isla.x1)).abs() <= 1.0);
         assert_eq!(isla.height(), ALTO_ISLA);
@@ -701,27 +722,27 @@ mod tests {
 
     #[test]
     fn con_de_un_solo_tipo_no_hay_raya() {
-        assert_eq!(disponer(1000.0, &[true, true]).raya, None);
-        assert_eq!(disponer(1000.0, &[false, false]).raya, None);
-        assert_eq!(disponer(1000.0, &[]), Disposicion::default());
+        assert_eq!(disponer(1000.0, &[true, true], 0).raya, None);
+        assert_eq!(disponer(1000.0, &[false, false], 0).raya, None);
+        assert_eq!(disponer(1000.0, &[], 0), Disposicion::default());
     }
 
     #[test]
     fn lo_que_entra_cabe_en_la_salida() {
         for ancho in [400.0, 1280.0, 2560.0] {
-            let n = tope(ancho);
-            let isla = disponer(ancho, &vec![true; n]).isla.unwrap();
+            let n = tope(ancho, 0);
+            let isla = disponer(ancho, &vec![true; n], 0).isla.unwrap();
             assert!(isla.x0 >= MARGEN, "{ancho}");
             let mitad = n / 2;
             let con_raya: Vec<bool> = (0..n).map(|i| i >= mitad).collect();
-            let isla = disponer(ancho, &con_raya).isla.unwrap();
+            let isla = disponer(ancho, &con_raya, 0).isla.unwrap();
             assert!(isla.x0 >= MARGEN, "{ancho} con raya");
         }
     }
 
     #[test]
     fn el_puntero_acierta_entre_celdas_y_contra_el_borde_de_abajo() {
-        let d = disponer(1000.0, &[true, true]);
+        let d = disponer(1000.0, &[true, true], 0);
         let (a, b) = (d.celdas[0], d.celdas[1]);
         let abajo = ALTO_CAPA as f64 - 1.0;
         assert_eq!(d.celda_en(a.center().x, abajo), Some(0));
@@ -733,7 +754,7 @@ mod tests {
 
     #[test]
     fn oculta_recibe_el_puntero_solo_en_el_borde() {
-        let d = disponer(1000.0, &[true]);
+        let d = disponer(1000.0, &[true], 0);
         let alto = f64::from(ALTO_CAPA);
         let isla = d.isla.unwrap();
         assert_eq!(d.region(alto, true).unwrap().y0, isla.y0);
@@ -865,11 +886,30 @@ mod tests {
 
     #[test]
     fn la_raya_aparta_solo_la_bandeja() {
-        assert_eq!(disponer(1000.0, &[false, false]).raya, None);
-        assert_eq!(disponer(1000.0, &[true, true]).raya, None);
-        let d = disponer(1000.0, &[false, false, true, true]);
+        assert_eq!(disponer(1000.0, &[false, false], 0).raya, None);
+        assert_eq!(disponer(1000.0, &[true, true], 0).raya, None);
+        let d = disponer(1000.0, &[false, false, true, true], 0);
         let raya = d.raya.unwrap();
         assert!(raya > d.celdas[1].x1 && raya < d.celdas[2].x0);
+    }
+
+    #[test]
+    fn las_cuotas_van_al_final_tras_su_raya_y_restan_lugar() {
+        let d = disponer(1000.0, &[false, true], 3);
+        assert_eq!(d.celdas.len(), 5);
+        let (raya, cuotas) = (d.raya.unwrap(), d.raya_cuotas.unwrap());
+        assert!(raya > d.celdas[0].x1 && raya < d.celdas[1].x0);
+        assert!(cuotas > d.celdas[1].x1 && cuotas < d.celdas[2].x0);
+        let isla = d.isla.unwrap();
+        assert!(d.celdas[4].x1 <= isla.x1);
+        // Solas no llevan raya.
+        assert_eq!(disponer(1000.0, &[], 2).raya_cuotas, None);
+        for ancho in [400.0, 1280.0] {
+            let n = tope(ancho, 3);
+            assert!(n < tope(ancho, 0));
+            let isla = disponer(ancho, &vec![false; n], 3).isla.unwrap();
+            assert!(isla.x0 >= MARGEN, "{ancho}");
+        }
     }
 
     #[test]
@@ -1070,7 +1110,7 @@ mod tests {
         let b = [false, false, false, true, true];
         assert_eq!(tramo(&b, 1), 0..=2);
         assert_eq!(tramo(&b, 4), 3..=4);
-        let d = disponer(1920.0, &b);
+        let d = disponer(1920.0, &b, 0);
         // La primera app arrastrada hasta el fondo se queda en la última app.
         assert_eq!(destino(&d.celdas, &tramo(&b, 0), 0, 2000.0), 2);
         assert_eq!(destino(&d.celdas, &tramo(&b, 4), 4, -2000.0), 3);
