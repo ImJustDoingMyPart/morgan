@@ -24,6 +24,8 @@ pub const ENTRE_CELDA_Y_MARCAS: f64 = 3.0;
 pub const ALTO_MARCAS: f64 = 10.0;
 /// El alto de las marcas: el diámetro del punto y el grueso de la raya.
 pub const ALTO_PUNTO: f64 = 4.0;
+/// El largo de la raya de foco; también el de la raya de una cuota.
+pub const RAYA_FOCO: f64 = 14.0;
 /// El lugar del brillo del anillo; también lo que queda libre hasta el borde de la pantalla.
 const MARGEN: f64 = 10.0;
 
@@ -409,9 +411,8 @@ impl Disposicion {
 /// La marca sobre la que dibujar, centrada en `cx`: (x, ancho) de cada una.
 pub fn marcas_en(cx: f64, marcas: &[Marca]) -> Vec<(f64, f64)> {
     const PUNTO: f64 = ALTO_PUNTO;
-    const RAYA: f64 = 14.0;
     const ENTRE: f64 = 3.0;
-    let ancho = |m: &Marca| if *m == Marca::Foco { RAYA } else { PUNTO };
+    let ancho = |m: &Marca| if *m == Marca::Foco { RAYA_FOCO } else { PUNTO };
     let total: f64 =
         marcas.iter().map(ancho).sum::<f64>() + ENTRE * marcas.len().saturating_sub(1) as f64;
     let mut x = cx - total / 2.0;

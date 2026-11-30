@@ -59,8 +59,6 @@ const RAYA_ALTO: f64 = 12.0;
 const ENTRE_AVISOS: f64 = 11.0;
 /// La distancia que el espacio de la fuente dejaba entre el glifo de la grabación y su tiempo.
 const ENTRE_GLIFO_Y_TEXTO: f64 = 9.0;
-/// La raya de una cuota bajo su glifo: el fondo, como el canal de los sliders del centro.
-const CANAL_CUOTA: f32 = 0.6;
 /// Una cuota que ya no vale (un dato viejo, una ventana que se renovó): como lo apagado del centro.
 const ATENUADO: f32 = 0.5;
 const APRETADO: f32 = 0.92;
@@ -1067,7 +1065,7 @@ impl Pintura<'_> {
         s.fill(
             Fill::NonZero,
             tr,
-            pincel(&opaco(&p.outline_variant, CANAL_CUOTA * a)),
+            pincel(&opaco(&p.outline_variant, crate::globo_cuotas::CANAL * a)),
             None,
             &RoundedRect::from_rect(canal, radio),
         );

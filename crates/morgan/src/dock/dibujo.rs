@@ -15,7 +15,7 @@ use morgan_motor::vello::kurbo::{Affine, BezPath, Circle, Rect, RoundedRect, Sha
 use morgan_motor::vello::peniko::{BlendMode, Fill, ImageData};
 
 use super::modelo::{
-    ALTO_MARCAS, ALTO_PUNTO, Disposicion, ENTRE_CELDA_Y_MARCAS, ICONO, Marca, Pieza, marcas_en,
+    ALTO_MARCAS, ALTO_PUNTO, Disposicion, ENTRE_CELDA_Y_MARCAS, ICONO, Marca, Pieza, RAYA_FOCO, marcas_en,
 };
 use crate::cuotas::Vista;
 
@@ -156,7 +156,8 @@ pub fn pintar_dock(
 }
 
 /// La celda de un agente: su glifo en un cuadro del tamaño de los íconos, el globito con lo que
-/// falta para que se renueve y, en el lugar de las marcas, un punto (en `error` bajo el umbral).
+/// falta para que se renueve y, en el lugar de las marcas, una raya del largo de la de foco que se
+/// llena con lo que queda (en `error` bajo el umbral), como la de la barra.
 #[allow(clippy::too_many_arguments)]
 fn pintar_cuota(
     s: &mut Scene,
@@ -211,15 +212,20 @@ fn pintar_cuota(
         let py = ((caja.y0 + bajar) * escala + (caja.height() * escala - texto::alto_de_linea(t)) / 2.0).floor();
         texto::dibujar_en(s, t, Affine::translate((px, py)), |_| tinta, 1.0);
     }
-    let yc = celda.y1 + ENTRE_CELDA_Y_MARCAS + ALTO_MARCAS / 2.0;
-    let punto = if v.alerta { p.error } else { p.primary };
-    s.fill(
-        Fill::NonZero,
-        tr,
-        pincel(&punto),
-        None,
-        &Circle::new((c.x, yc), ALTO_PUNTO / 2.0),
-    );
+    if let Some(f) = v.fraccion {
+        let yc = celda.y1 + ENTRE_CELDA_Y_MARCAS + ALTO_MARCAS / 2.0;
+        let (w, g) = (RAYA_FOCO, ALTO_PUNTO);
+        let canal = Rect::new(c.x - w / 2.0, yc - g / 2.0, c.x + w / 2.0, yc + g / 2.0);
+        let surco = con_alfa(&p.outline_variant, p.outline_variant[3] * crate::globo_cuotas::CANAL);
+        s.fill(Fill::NonZero, tr, pincel(&surco), None, &RoundedRect::from_rect(canal, g / 2.0));
+        let lleno = Rect::new(canal.x0, canal.y0, canal.x0 + (w * f.clamp(0.0, 1.0)).max(g), canal.y1);
+        let rr = RoundedRect::from_rect(lleno, g / 2.0);
+        if v.alerta {
+            s.fill(Fill::NonZero, tr, pincel(&p.error), None, &rr);
+        } else {
+            s.fill(Fill::NonZero, tr, &degrade_horizontal(canal, p.primary, p.tertiary), None, &rr);
+        }
+    }
     if atenuada {
         s.pop_layer();
     }

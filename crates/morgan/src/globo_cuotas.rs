@@ -38,6 +38,9 @@ pub fn pincel_logo(v: &Vista, l: &Layout<u8>, base: Color, alfa: f32, p: &Paleta
     }
 }
 
+/// El tinte del canal de la raya de una cuota (`outline_variant`), en la barra y en el dock.
+pub const CANAL: f32 = 0.6;
+
 const ROL: u8 = 0;
 /// Lo atenuado (de cuándo es el dato, cuándo se renueva): como en las filas del centro.
 const ATENUADO: f32 = 0.5;
