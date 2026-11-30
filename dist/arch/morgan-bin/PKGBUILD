@@ -60,7 +60,7 @@ backup=('etc/pam.d/morgan-lock')
 options=('!strip' '!debug')
 install=morgan.install
 source=("$_nombre-$pkgver-x86_64.tar.gz::$url/releases/download/v$pkgver/$_nombre-$pkgver-x86_64.tar.gz")
-sha256sums=('b6f5617fbd8b6afadd1fc685d5db7b03b6eb3b238eac23c622dcd0539baa6c07')
+sha256sums=('5a01fc2cc98d3ce4caa39fda3862d4e944b91157e0dca5e35b846197a11dac7e')
 
 package() {
     cp -a --no-preserve=ownership "$_nombre-$pkgver-x86_64"/. "$pkgdir/"
