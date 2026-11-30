@@ -550,7 +550,7 @@ mod tests {
         assert_eq!(r.cuantas(), 0);
         assert_eq!(r.fila_en(50.0, 50.0), None);
         let h = 2.0 * (GLOBO_MARGEN + SOLO_Y) + r.alto_fila;
+        // El alto no se acota en píxeles: depende de la fuente de cada máquina.
         assert_eq!(f64::from(r.tam.1), h.ceil(), "solo el nombre");
-        assert!(r.tam.1 as f64 - 2.0 * GLOBO_MARGEN <= 26.0, "{:?}", r.tam);
     }
 }
