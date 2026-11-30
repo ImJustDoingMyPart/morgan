@@ -268,7 +268,10 @@ impl Rotulos {
             })
             .collect();
         let partes = |t: &mut Textos, textos: &[&str], entre: &[f64]| Partes {
-            textos: textos.iter().map(|s| t.armar(&[(s, ROL)], PX, escala)).collect(),
+            textos: textos
+                .iter()
+                .map(|s| t.armar(&[(s, ROL)], PX, escala))
+                .collect(),
             entre: entre.to_vec(),
         };
         Rotulos {
@@ -561,7 +564,7 @@ pub fn ubicar(ancho: f64, rot: &Rotulos, iconos: usize, revelado: f64) -> Lugar 
         // derecha a izquierda, todo a `ENTRE_AVISOS` de tinta. Desplegable, la flecha va a la
         // izquierda de la bandeja y la bandeja se abre hacia ella.
         let borde = tinta_de(&piezas, Que::Campana, &rot.campana).unwrap_or(x);
-        let mut lugar = avisos(rot, borde, &mut piezas);
+        let mut lugar = avisos(rot, borde, false, &mut piezas);
         if iconos > 0 {
             // La raya de la bandeja es un elemento más de ella: fija, siempre; desplegable, entra
             // con los íconos, y cerrada la flecha queda junto a los avisos (o a la campana).
@@ -589,6 +592,7 @@ pub fn ubicar(ancho: f64, rot: &Rotulos, iconos: usize, revelado: f64) -> Lugar 
                 });
                 lugar.cajon = Rect::new(caja.x0 - 4.0, 0.0, r.x1, h);
                 lugar.borde = izq;
+                lugar.flecha_al_borde = true;
             }
         }
         lugar
@@ -627,16 +631,20 @@ pub fn ubicar(ancho: f64, rot: &Rotulos, iconos: usize, revelado: f64) -> Lugar 
             tinta_de(&piezas, Que::Campana, &rot.campana)
         }
         .unwrap_or(x);
-        let mut lugar = avisos(rot, borde, &mut piezas);
+        let mut lugar = avisos(rot, borde, iconos > 0, &mut piezas);
         (lugar.revelador, lugar.cajon) = (revelador, cajon);
         lugar
     };
     // Las cuotas, a la izquierda de todo lo de la derecha y apartadas por una raya: cada una, el
-    // glifo y su tiempo a la distancia de los de la grabación.
+    // glifo y su tiempo a la distancia de los de la grabación. Junto a la flecha de la bandeja,
+    // la flecha hace de raya.
     if !rot.cuotas.is_empty() {
-        let r = raya((lugar.borde - ENTRE_AVISOS).round() - 1.0, h);
-        l.raya_cuotas = Some(r);
-        let mut borde = r.x0;
+        let mut borde = lugar.borde;
+        if !lugar.flecha_al_borde {
+            let r = raya((lugar.borde - ENTRE_AVISOS).round() - 1.0, h);
+            l.raya_cuotas = Some(r);
+            borde = r.x0;
+        }
         let medio = ENTRE_AVISOS / 2.0;
         for (i, (glifo, tiempo)) in rot.cuotas.iter().enumerate().rev() {
             let derecha = borde - ENTRE_AVISOS;
@@ -681,6 +689,8 @@ struct Derecha {
     raya_avisos: Option<Rect>,
     estados: Vec<Rect>,
     grabacion: Vec<Rect>,
+    /// Lo último que se puso es la flecha de la bandeja: lo que siga no lleva raya.
+    flecha_al_borde: bool,
 }
 
 /// Los íconos de la bandeja desde `origen`, salvo los que el revelador tapa enteros.
@@ -703,11 +713,14 @@ fn poner_iconos(piezas: &mut Vec<Pieza>, origen: f64, iconos: usize, revelador: 
 /// Lo que avisa, de `borde` (una tinta) a la izquierda: la raya, la grabación y los glifos de
 /// estado. Entre una tinta y la siguiente, siempre lo mismo (`ENTRE_AVISOS`), mida lo que mida
 /// cada glifo. La raya y no un `‹` (Roberto, 2026-11-27): la flecha es solo la de la bandeja.
-fn avisos(rot: &Rotulos, mut borde: f64, piezas: &mut Vec<Pieza>) -> Derecha {
+/// Si `borde` es la de esa flecha, ella hace de raya (Roberto, 2026-11-30: nunca las dos juntas).
+fn avisos(rot: &Rotulos, mut borde: f64, tras_flecha: bool, piezas: &mut Vec<Pieza>) -> Derecha {
     let h = f64::from(ALTO);
     let medio = ENTRE_AVISOS / 2.0;
     let mut d = Derecha::default();
-    if !rot.privacidad.is_empty() || rot.grabacion.is_some() {
+    let hay = !rot.privacidad.is_empty() || rot.grabacion.is_some();
+    d.flecha_al_borde = tras_flecha && !hay;
+    if hay && !tras_flecha {
         let r = raya((borde - ENTRE_AVISOS).round() - 1.0, h);
         d.raya_avisos = Some(r);
         borde = r.x0;
@@ -845,9 +858,13 @@ impl Pintura<'_> {
             None,
             &Rect::new(0.0, 0.0, f64::from(ancho), f64::from(alto)),
         );
-        for r in [self.lugar.raya_apps, self.lugar.raya_avisos, self.lugar.raya_cuotas]
-            .into_iter()
-            .flatten()
+        for r in [
+            self.lugar.raya_apps,
+            self.lugar.raya_avisos,
+            self.lugar.raya_cuotas,
+        ]
+        .into_iter()
+        .flatten()
         {
             s.fill(Fill::NonZero, tr, pincel(&p.outline_variant), None, &r);
         }
@@ -1049,7 +1066,8 @@ impl Pintura<'_> {
             mezclar(&p.on_surface, &p.primary, hv)
         };
         // Como un ícono de la bandeja: descansa al 0,8 y se enciende; con el color de su marca.
-        let logo = crate::globo_cuotas::pincel_logo(v, glifo, p.on_surface, (0.8 + 0.2 * hv) * a, p);
+        let logo =
+            crate::globo_cuotas::pincel_logo(v, glifo, p.on_surface, (0.8 + 0.2 * hv) * a, p);
         let centro = cg.center();
         let (x, y) = texto::esquina_por_tinta(glifo, centro.x * escala, centro.y * escala);
         texto::dibujar_con(s, glifo, t * Affine::translate((x, y)), |_| logo.clone());
@@ -1069,7 +1087,12 @@ impl Pintura<'_> {
             None,
             &RoundedRect::from_rect(canal, radio),
         );
-        let lleno = Rect::new(canal.x0, canal.y0, canal.x0 + (w * f.clamp(0.0, 1.0)).max(g), canal.y1);
+        let lleno = Rect::new(
+            canal.x0,
+            canal.y0,
+            canal.x0 + (w * f.clamp(0.0, 1.0)).max(g),
+            canal.y1,
+        );
         let rr = RoundedRect::from_rect(lleno, radio);
         if v.alerta {
             s.fill(Fill::NonZero, tr, pincel(&opaco(&p.error, a)), None, &rr);
@@ -1128,7 +1151,10 @@ pub fn globo_caja(l: &Layout<u8>, escala: f32) -> (f64, f64) {
 /// El tamaño de la superficie del globo, con la sombra.
 pub fn globo_tam(l: &Layout<u8>, escala: f32) -> (u32, u32) {
     let (w, h) = globo_caja(l, escala);
-    ((w + 2.0 * GLOBO_SOMBRA) as u32, (h + 2.0 * GLOBO_SOMBRA) as u32)
+    (
+        (w + 2.0 * GLOBO_SOMBRA) as u32,
+        (h + 2.0 * GLOBO_SOMBRA) as u32,
+    )
 }
 
 pub fn pintar_globo(s: &mut Scene, l: &Layout<u8>, p: &Paleta, opacidad: f32, escala: f64) {
@@ -1138,10 +1164,7 @@ pub fn pintar_globo(s: &mut Scene, l: &Layout<u8>, p: &Paleta, opacidad: f32, es
     let m = GLOBO_SOMBRA;
     let r = Rect::new(m, m, m + w, m + h);
     marco(s, tr, escala, p, opacidad, r);
-    let (x, y) = (
-        (r.x0 + SOLO_X) * escala,
-        (r.y0 + SOLO_Y) * escala,
-    );
+    let (x, y) = ((r.x0 + SOLO_X) * escala, (r.y0 + SOLO_Y) * escala);
     texto::dibujar_en(
         s,
         l,
@@ -1313,7 +1336,12 @@ mod tests {
     fn la_bandeja_fija_no_tiene_flecha_y_se_ve_entera() {
         let fija = ubicar(1252.0, &rotulos(Vec::new(), false, true), 3, 0.0);
         assert!(fija.pieza(Que::Flecha).is_none());
-        assert_eq!((0..3).filter(|&i| fija.pieza(Que::Icono(i)).is_some()).count(), 3);
+        assert_eq!(
+            (0..3)
+                .filter(|&i| fija.pieza(Que::Icono(i)).is_some())
+                .count(),
+            3
+        );
         let cajon = ubicar(1252.0, &rotulos(Vec::new(), false, false), 3, 0.0);
         let flecha = cajon.pieza(Que::Flecha).unwrap().contenido;
         assert!(cajon.pieza(Que::Icono(0)).is_none());
@@ -1344,15 +1372,52 @@ mod tests {
     #[test]
     fn sin_el_dock_en_la_barra_los_avisos_tambien_van_tras_una_raya() {
         // Dock abajo: la bandeja es del dock y no hay flecha; dock apagado: la bandeja vuelve a
-        // la barra con su flecha. En los dos, entre los avisos y lo demás va la raya, no un `‹`.
+        // la barra con su flecha. Entre los avisos y lo demás va la raya, no un `‹`; con la
+        // flecha, ella hace de raya.
         let mut rot = rotulos(Vec::new(), false, false);
         rot.dock_en_barra = false;
-        for iconos in [0, 3] {
-            let l = ubicar(1252.0, &rot, iconos, 0.0);
-            let r = l.raya_avisos.expect("la raya de los avisos");
-            assert!((r.x0 - l.estados.last().unwrap().x1 - ENTRE_AVISOS).abs() <= 1.0);
-            assert_eq!(l.pieza(Que::Flecha).is_some(), iconos > 0);
+        let l = ubicar(1252.0, &rot, 0, 0.0);
+        let r = l.raya_avisos.expect("la raya de los avisos");
+        assert!((r.x0 - l.estados.last().unwrap().x1 - ENTRE_AVISOS).abs() <= 1.0);
+        assert!(l.pieza(Que::Flecha).is_none());
+        let l = ubicar(1252.0, &rot, 3, 0.0);
+        assert!(l.raya_avisos.is_none());
+        let f = l.pieza(Que::Flecha).unwrap().contenido;
+        let (t0, t1) = rot.tinta_x(&rot.flecha);
+        let tinta = f.center().x - (t1 - t0) / 2.0;
+        assert!((tinta - l.estados.last().unwrap().x1 - ENTRE_AVISOS).abs() <= 1.0);
+    }
+
+    #[test]
+    fn la_flecha_de_la_bandeja_hace_de_raya_de_las_cuotas() {
+        // Con cajón, entre las cuotas y la flecha no va raya, abierta o cerrada, haya avisos o no;
+        // con la bandeja fija, sí.
+        let con_cuota = |fija| {
+            let mut r = rotulos(Vec::new(), false, fija);
+            r.cuotas = vec![(r.campana.clone(), None)];
+            r
+        };
+        for priv_ in [true, false] {
+            let mut r = con_cuota(false);
+            if !priv_ {
+                r.privacidad.clear();
+            }
+            for revelado in [0.0, 1.0] {
+                let l = ubicar(1252.0, &r, 3, revelado);
+                assert!(
+                    l.raya_cuotas.is_none(),
+                    "privacidad {priv_}, revelado {revelado}"
+                );
+                let f = l.pieza(Que::Flecha).unwrap();
+                let c = l.pieza(Que::Cuota(0)).unwrap();
+                assert!(c.caja.x1 <= f.caja.x0);
+            }
         }
+        assert!(
+            ubicar(1252.0, &con_cuota(true), 3, 0.0)
+                .raya_cuotas
+                .is_some()
+        );
     }
 
     #[test]
