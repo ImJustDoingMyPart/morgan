@@ -2,6 +2,38 @@
 
 [English](CHANGELOG.md) · **Español**
 
+## 0.3.7 · 2026-11-30
+
+### Cuotas de IA en el dock
+
+Las cuotas de Claude Code, Codex y Antigravity dejan el centro de control. Con el dock abajo, son una sección al final del dock: el logo de cada servicio con el color de su marca, un globito con lo que falta para que se renueve la ventana de 5 horas y una raya debajo que se llena con lo que queda. Con el dock en la barra, o sin dock, van a la izquierda de la bandeja, con el tiempo en la letra de la fecha. Al apuntar una, un globo muestra la semana, los otros modelos y de cuándo es el dato. Se actualizan en cuanto el programa escribe su cuota y el tiempo avanza cada minuto. Bajo el 20 % se ponen rojas, y un dato de más de una hora sale atenuado. En el centro, Sesión ocupa el lugar que quedó.
+
+Arreglado: una ventana de Gemini sin usar salía como renovada en lugar de al 100 %.
+
+### Globos más chicos
+
+El nombre de una app en el dock, la ayuda de la barra, el menú del clic derecho y el de la bandeja usan la letra de la fecha, menos relleno y filas más bajas.
+
+### Pantalla y bloqueo
+
+- mpv y las reglas `idle_inhibit` del compositor vuelven a impedir que la pantalla se apague.
+- Antes de apagar la pantalla o bloquear, un fundido a negro de 2 s que cualquier tecla o movimiento cancela («Fundido», en Pantalla y energía).
+- La taza de caffeine aparece entre los íconos de estado de la barra cuando algo frena el apagado, y su globo dice qué: caffeine, una app, logind o una ventana.
+- morgan-greet usa la disposición de monitores de la cuenta, en Hyprland y en Umbriel.
+
+### Red, polkit y configuración
+
+- Un `config.toml` con un error ya no tumba morgan. Arranca con los valores de fábrica, un aviso dice archivo, línea y columna, y «Reintentar» lo vuelve a leer. Mientras tanto no se escribe nada a partir de él.
+- Las claves de Wi-Fi (WPA, WEP y 802.1x) que pide NetworkManager salen en el diálogo de morgan.
+- Si polkit o NetworkManager se reinician, morgan se vuelve a registrar.
+- Una Wi-Fi guardada se comparte por QR deslizándola a la izquierda en el centro.
+- Luz nocturna tiene tres modos (Apagada, Encendida, Automática), y la automática sigue la salida y la puesta del sol de la ciudad del clima o unas horas fijas. Arreglado: en Umbriel, apagarla dejaba la tarjeta en «Encendida».
+
+### Otros arreglos
+
+- La bandeja plegada ya no deja su raya asomando bajo la flecha.
+- En el centro, el QR y copiar una notificación se hacen al soltar la fila pasado el umbral.
+
 ## 0.3.6 · 2026-11-28
 
 ### El dock, integrado a la barra

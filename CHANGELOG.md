@@ -2,6 +2,38 @@
 
 **English** · [Español](CHANGELOG.es.md)
 
+## 0.3.7 · 2026-11-30
+
+### AI quotas in the dock
+
+The Claude Code, Codex and Antigravity quotas leave the control center. With the dock at the bottom, they are a section at the end of the dock: each service's logo in its brand color, a small pill with the time until the 5-hour window renews and a line below that fills with what is left. With the dock in the bar, or no dock, they sit left of the tray, with the time in the date's font. Hovering one opens a bubble with the week, the other models and how old the data is. They update as soon as the program writes its quota, and the time counts down every minute. Below 20 % they turn red, and data older than an hour is dimmed. In the center, Session takes the freed spot.
+
+Fixed: an unused Gemini window showed as renewed instead of 100 %.
+
+### Smaller bubbles
+
+The app name in the dock, the bar's help, the right-click menu and the tray menu use the date's font, less padding and shorter rows.
+
+### Screen and lock
+
+- mpv and the compositor's `idle_inhibit` rules keep the screen on again.
+- Before turning the screen off or locking, a 2 s fade to black that any key or movement cancels («Fade», under Display and power).
+- The caffeine cup shows among the bar's status icons whenever something keeps the screen on, and its bubble says what: caffeine, an app, logind or a window.
+- morgan-greet uses the account's monitor layout, in Hyprland and Umbriel.
+
+### Network, polkit and config
+
+- A `config.toml` with an error no longer takes morgan down. It starts with the defaults, a notice gives file, line and column, and «Retry» reads it again. Meanwhile nothing is written from it.
+- Wi-Fi passwords (WPA, WEP and 802.1x) that NetworkManager asks for appear in morgan's dialog.
+- If polkit or NetworkManager restart, morgan registers again.
+- A saved Wi-Fi network is shared by QR by swiping it left in the center.
+- Night light has three modes (Off, On, Automatic), and automatic follows sunrise and sunset in the weather city or fixed hours. Fixed: in Umbriel, turning it off left the card on «On».
+
+### Other fixes
+
+- The folded tray no longer leaves its line peeking under the arrow.
+- In the center, the QR and copying a notification happen on releasing the row past the threshold.
+
 ## 0.3.6 · 2026-11-28
 
 ### The dock, built into the bar
