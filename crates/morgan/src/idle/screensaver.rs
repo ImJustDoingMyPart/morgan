@@ -7,6 +7,15 @@ use futures_lite::StreamExt;
 use zbus::message::Header;
 use zbus::{Connection, MatchRule, MessageStream};
 
+/// Lo que el servicio le cuenta al idle.
+#[derive(Debug)]
+pub enum Pedido {
+    /// Cambiaron las apps que inhiben.
+    Inhiben(Vec<String>),
+    /// `SimulateUserActivity`: entrada que el compositor no ve (el control, por Steam).
+    Actividad,
+}
+
 pub const NOMBRE: &str = "org.freedesktop.ScreenSaver";
 /// La spec de facto de KDE publica las dos.
 const RUTAS: [&str; 2] = ["/org/freedesktop/ScreenSaver", "/ScreenSaver"];
@@ -68,13 +77,13 @@ impl Tabla {
 
 struct ScreenSaver {
     tabla: Arc<Mutex<Tabla>>,
-    aviso: async_channel::Sender<Vec<String>>,
+    aviso: async_channel::Sender<Pedido>,
 }
 
 impl ScreenSaver {
     async fn avisar(&self) {
         let apps = self.tabla.lock().expect("tabla").apps();
-        let _ = self.aviso.send(apps).await;
+        let _ = self.aviso.send(Pedido::Inhiben(apps)).await;
     }
 }
 
@@ -107,13 +116,18 @@ impl ScreenSaver {
         self.avisar().await;
     }
 
+    /// Sin este método, Steam cae en `Inhibit` al usar el control.
+    async fn simulate_user_activity(&self) {
+        let _ = self.aviso.send(Pedido::Actividad).await;
+    }
+
     /// Acá no hay protector de pantalla: lo que hay es el bloqueo, que tiene su estado en logind.
     fn get_active(&self) -> bool {
         false
     }
 }
 
-pub async fn levantar(aviso: async_channel::Sender<Vec<String>>) -> zbus::Result<Connection> {
+pub async fn levantar(aviso: async_channel::Sender<Pedido>) -> zbus::Result<Connection> {
     let tabla = Arc::new(Mutex::new(Tabla::default()));
     let mut b = zbus::connection::Builder::session()?;
     for ruta in RUTAS {
@@ -149,7 +163,7 @@ pub async fn levantar(aviso: async_channel::Sender<Vec<String>>) -> zbus::Result
                 (t.cuantos() != antes).then(|| t.apps())
             };
             if let Some(apps) = apps {
-                let _ = aviso.send(apps).await;
+                let _ = aviso.send(Pedido::Inhiben(apps)).await;
             }
         }
     });

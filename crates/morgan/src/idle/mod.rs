@@ -302,8 +302,22 @@ impl Idle {
         }
         self.recalcular();
         self.avisar();
-        while let Ok(apps) = rx.recv().await {
-            self.dbus(apps);
+        while let Ok(pedido) = rx.recv().await {
+            match pedido {
+                screensaver::Pedido::Inhiben(apps) => self.dbus(apps),
+                screensaver::Pedido::Actividad => self.actividad(),
+            }
+        }
+    }
+
+    /// Como una tecla: prende lo apagado y las cuentas arrancan de cero.
+    fn actividad(&self) {
+        self.prender();
+        self.recalcular();
+        if self.inner.bloqueada.get()
+            && let Some(n) = self.inner.notificador.borrow().as_ref()
+        {
+            n.pedir_entrada(Accion::Bloqueada, APAGAR_BLOQUEADA_MS);
         }
     }
 
