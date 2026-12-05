@@ -2,6 +2,10 @@
 
 **English** · [Español](CHANGELOG.es.md)
 
+## Unreleased
+
+Thumbnails of wallpapers that were deleted, moved or renamed are removed from the cache when the wallpaper picker opens.
+
 ## 0.3.7 · 2026-11-30
 
 ### AI quotas in the dock

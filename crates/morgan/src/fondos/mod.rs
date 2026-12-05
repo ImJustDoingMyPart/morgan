@@ -165,7 +165,9 @@ async fn leer(c: config::Fondos) -> Option<Datos> {
     // miles de imágenes. Se hacen después, por cercanía.
     let (todos, faltan) = gio::spawn_blocking(move || {
         let todos = modelo::listar(&r, &c.excluir);
-        let faltan = modelo::sin_miniatura(&motor::cache_miniaturas(), &todos);
+        let cache = motor::cache_miniaturas();
+        modelo::limpiar_huerfanas(&cache, &r, &todos);
+        let faltan = modelo::sin_miniatura(&cache, &todos);
         (todos, faltan)
     })
     .await

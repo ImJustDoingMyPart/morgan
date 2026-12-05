@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · **Español**
 
+## Sin publicar
+
+Las miniaturas de fondos borrados, movidos o renombrados salen de la caché al abrir el selector de fondos.
+
 ## 0.3.7 · 2026-11-30
 
 ### Cuotas de IA en el dock

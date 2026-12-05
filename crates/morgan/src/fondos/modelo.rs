@@ -120,6 +120,42 @@ pub fn miniatura(cache: &Path, imagen: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// Borra las miniaturas de `raiz` cuya foto ya no existe. Solo mira bajo `raiz`, y con la
+/// lista vacía no toca nada: un disco sin montar deja la carpeta vacía y no es un borrado.
+pub fn limpiar_huerfanas(cache: &Path, raiz: &Path, todos: &[PathBuf]) {
+    if todos.is_empty() {
+        return;
+    }
+    let mut s = cache.as_os_str().to_owned();
+    s.push(raiz.as_os_str());
+    podar(cache, Path::new(&s));
+}
+
+fn podar(cache: &Path, dir: &Path) {
+    let Ok(entradas) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entradas.flatten() {
+        let ruta = e.path();
+        let Ok(tipo) = e.file_type() else { continue };
+        if tipo.is_dir() {
+            podar(cache, &ruta);
+            // Falla si le queda algo.
+            let _ = std::fs::remove_dir(&ruta);
+        } else if let Some(foto) = foto_de(cache, &ruta)
+            && matches!(foto.try_exists(), Ok(false))
+        {
+            let _ = std::fs::remove_file(&ruta);
+        }
+    }
+}
+
+/// La inversa de `miniatura`; `None` si el archivo no es una miniatura.
+fn foto_de(cache: &Path, mini: &Path) -> Option<PathBuf> {
+    let foto = Path::new("/").join(mini.strip_prefix(cache).ok()?);
+    (foto.extension()? == "png").then(|| foto.with_extension(""))
+}
+
 pub fn sin_miniatura(cache: &Path, todos: &[PathBuf]) -> Vec<PathBuf> {
     let cambio = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     todos
@@ -244,6 +280,31 @@ mod tests {
         std::fs::write(&mb, b"").unwrap();
         assert_eq!(sin_miniatura(&cache, &[a.clone(), b.clone()]), [a]);
         std::fs::remove_dir_all(&raiz).unwrap();
+    }
+
+    #[test]
+    fn limpia_solo_las_huerfanas_de_la_carpeta() {
+        let base = std::env::temp_dir().join(format!("morgan-podar-{}", std::process::id()));
+        let (cache, raiz) = (base.join("cache"), base.join("fondos"));
+        let viva = raiz.join("a.jpg");
+        std::fs::create_dir_all(&raiz).unwrap();
+        std::fs::write(&viva, b"").unwrap();
+        let hacer = |foto: &Path| {
+            let m = miniatura(&cache, foto);
+            std::fs::create_dir_all(m.parent().unwrap()).unwrap();
+            std::fs::write(&m, b"").unwrap();
+            m
+        };
+        let de_viva = hacer(&viva);
+        let borrada = hacer(&raiz.join("b.jpg"));
+        let de_subcarpeta = hacer(&raiz.join("sub/c.jpg"));
+        let de_afuera = hacer(&base.join("otra/d.jpg"));
+        limpiar_huerfanas(&cache, &raiz, &[]);
+        assert!(borrada.exists());
+        limpiar_huerfanas(&cache, &raiz, std::slice::from_ref(&viva));
+        assert!(de_viva.exists() && de_afuera.exists());
+        assert!(!borrada.exists() && !de_subcarpeta.parent().unwrap().exists());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
