@@ -843,7 +843,9 @@ fn conocida(d: &gio_unix::DesktopAppInfo) -> Option<Conocida> {
     })
 }
 
-/// La app de un proceso por la unidad de systemd con que se lanzó o, si no, por su ejecutable.
+/// La app de un proceso por la unidad de systemd con que se lanzó o, si no, por su `.desktop`
+/// (priorizando coincidencia de id / `StartupWMClass` y entradas sin argumentos fijos sobre
+/// accesos directos que invocan el mismo binario, como los juegos de Steam).
 /// Solo apps que se muestran: un `.desktop` escondido (el de autoarranque de una bandeja) no es
 /// una app que se pueda abrir.
 fn app_de_proceso(pid: u32) -> Option<Conocida> {
@@ -869,11 +871,55 @@ fn app_de_proceso(pid: u32) -> Option<Conocida> {
             }
         }
     }
+    let mut nombres: Vec<&str> = Vec::with_capacity(2);
+    if let Some(e) = exe.as_deref().filter(|s| !s.is_empty()) {
+        nombres.push(e);
+    }
+    if let Some(c) = comm
+        .as_deref()
+        .filter(|s| !s.is_empty() && Some(*s) != exe.as_deref())
+    {
+        nombres.push(c);
+    }
+    if nombres.is_empty() {
+        return None;
+    }
     gio::AppInfo::all()
         .into_iter()
         .filter_map(|a| a.downcast::<gio_unix::DesktopAppInfo>().ok())
-        .find(|d| d.should_show() && es_suya(d))
-        .and_then(|d| conocida(&d))
+        .filter(|d| d.should_show())
+        .filter_map(|d| {
+            let id = d.id()?;
+            let ejec = base(&d.executable());
+            let wm = d.startup_wm_class();
+            let sin_args = d
+                .commandline()
+                .is_some_and(|c| sin_argumentos_fijos(&c));
+            let c = modelo::CandidatoDesktop {
+                id: id.as_str(),
+                ejecutable: ejec.as_deref(),
+                wm_class: wm.as_deref(),
+                sin_args,
+            };
+            Some((modelo::rango_desktop(&c, &nombres)?, d))
+        })
+        .min_by_key(|(rango, _)| *rango)
+        .and_then(|(_, d)| conocida(&d))
+}
+
+/// `Exec` solo invoca el ejecutable (con o sin códigos de campo `%u`, `%F`…), sin argumentos
+/// fijos como `steam://rungameid/...` o `--app-id=...`.
+fn sin_argumentos_fijos(comando: &std::path::Path) -> bool {
+    let Some(s) = comando.to_str() else {
+        return false;
+    };
+    let Ok(partes) = glib::shell_parse_argv(s) else {
+        return false;
+    };
+    partes
+        .iter()
+        .skip(1)
+        .all(|a| a.to_str().is_some_and(|t| t.len() == 2 && t.starts_with('%')))
 }
 
 /// Un ícono por nombre del tema (o ruta), de `lado` lógicos.
@@ -914,4 +960,24 @@ fn icono_de_item(item: &Item, lado: u32, escala: u32) -> Option<ImageData> {
         rgba.clone(),
     )?;
     Some(crate::icono::de_rgba(&i, lado * escala))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::sin_argumentos_fijos;
+
+    #[test]
+    fn exec_sin_argumentos_fijos_distingue_app_de_acceso_directo() {
+        assert!(sin_argumentos_fijos(Path::new("/usr/bin/steam %U")));
+        assert!(sin_argumentos_fijos(Path::new("openrgb")));
+        assert!(sin_argumentos_fijos(Path::new("\"/opt/Mi App/bin\" %F")));
+        assert!(!sin_argumentos_fijos(Path::new(
+            "steam steam://rungameid/602960"
+        )));
+        assert!(!sin_argumentos_fijos(Path::new(
+            "/opt/brave-bin/brave --profile-directory=Default --app-id=abc"
+        )));
+    }
 }

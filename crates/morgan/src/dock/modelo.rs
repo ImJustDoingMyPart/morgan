@@ -581,6 +581,41 @@ pub fn de_ventanas(
         .map(|(c, _)| c.clone())
 }
 
+/// Un `.desktop` candidato para un proceso, sin depender de GIO.
+pub struct CandidatoDesktop<'a> {
+    pub id: &'a str,
+    pub ejecutable: Option<&'a str>,
+    pub wm_class: Option<&'a str>,
+    /// `Exec` solo lanza el binario (con o sin códigos `%u`, `%F`…), sin argumentos fijos como
+    /// `steam://rungameid/...` o `--app-id=...`.
+    pub sin_args: bool,
+}
+
+/// Qué tan bien encaja un `.desktop` con el nombre del proceso (`exe`/`comm`); más chico es
+/// mejor, `None` si no corresponde. Prioriza el id del `.desktop` y `StartupWMClass`, y a igual
+/// ejecutable prefiere la entrada sin argumentos fijos para que un acceso directo de un juego o
+/// una PWA en `~/.local/share/applications/` no pise a la app (`steam.desktop`, el navegador).
+pub fn rango_desktop(c: &CandidatoDesktop<'_>, nombres: &[&str]) -> Option<u8> {
+    if nombres.is_empty() {
+        return None;
+    }
+    let id_base = c.id.strip_suffix(".desktop").unwrap_or(c.id);
+    let mismo = |s: &str| nombres.iter().any(|n| s.eq_ignore_ascii_case(n));
+    let es_ejecutable = c.ejecutable.is_some_and(|e| nombres.contains(&e));
+    let id_exacto = mismo(id_base);
+    let id_final = id_base.rsplit('.').next().is_some_and(mismo);
+    let clase = c.wm_class.is_some_and(mismo);
+    match (id_exacto, es_ejecutable, id_final || clase, c.sin_args) {
+        (true, true, _, _) => Some(0),
+        (true, false, _, _) => Some(1),
+        (false, true, true, true) => Some(2),
+        (false, true, true, false) => Some(3),
+        (false, true, false, true) => Some(4),
+        (false, true, false, false) => Some(5),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1125,5 +1160,61 @@ mod tests {
         assert_eq!([0, 2, 3, 4].map(|j| corrida(j, 1, 3)), [0, 1, 2, 4]);
         // La 3 va a la 1: la 1 y la 2 se corren a la derecha.
         assert_eq!([0, 1, 2, 4].map(|j| corrida(j, 3, 1)), [0, 2, 3, 4]);
+    }
+
+    #[test]
+    fn elegir_desktop_no_confunde_steam_con_un_juego_ni_al_navegador_con_una_pwa() {
+        fn elegir<'a>(candidatos: &[CandidatoDesktop<'a>], nombres: &[&str]) -> Option<&'a str> {
+            candidatos
+                .iter()
+                .filter_map(|c| Some((rango_desktop(c, nombres)?, c.id)))
+                .min_by_key(|(r, _)| *r)
+                .map(|(_, id)| id)
+        }
+        let c = |id, ejecutable, wm_class, sin_args| CandidatoDesktop {
+            id,
+            ejecutable,
+            wm_class,
+            sin_args,
+        };
+
+        // Juego en `~/.local/share/applications/` antes que `steam.desktop`.
+        let steam = [
+            c("Barotrauma.desktop", Some("steam"), None, false),
+            c("Deep Rock Galactic.desktop", Some("steam"), None, false),
+            c("steam.desktop", Some("steam"), None, true),
+        ];
+        assert_eq!(elegir(&steam, &["steam"]), Some("steam.desktop"));
+
+        // `steam.desktop` con `Exec=env ...` sigue ganando sobre el acceso directo del juego.
+        let steam_env = [
+            c("Barotrauma.desktop", Some("steam"), None, false),
+            c("steam.desktop", Some("env"), None, false),
+        ];
+        assert_eq!(elegir(&steam_env, &["steam"]), Some("steam.desktop"));
+
+        // Reverse-DNS (`org.openrgb.OpenRGB.desktop`) gana sobre un acceso directo con flags.
+        let openrgb = [
+            c("openrgb-noche.desktop", Some("openrgb"), None, false),
+            c("org.openrgb.OpenRGB.desktop", Some("openrgb"), None, true),
+        ];
+        assert_eq!(
+            elegir(&openrgb, &["openrgb"]),
+            Some("org.openrgb.OpenRGB.desktop")
+        );
+
+        // Navegador sin argumentos fijos gana sobre una PWA que aparece antes.
+        let brave = [
+            c("brave-abcdef-Default.desktop", Some("brave"), Some("crx_abcdef"), false),
+            c("brave-browser.desktop", Some("brave"), Some("brave-browser"), true),
+        ];
+        assert_eq!(elegir(&brave, &["brave"]), Some("brave-browser.desktop"));
+
+        // Si solo existe una entrada con flags, sigue matcheando.
+        let unico = [c("mi-app.desktop", Some("foo"), None, false)];
+        assert_eq!(elegir(&unico, &["foo"]), Some("mi-app.desktop"));
+
+        // Sin nombres no matchea nada.
+        assert_eq!(elegir(&steam, &[]), None);
     }
 }
