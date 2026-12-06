@@ -77,8 +77,10 @@ struct Inner {
     visibles: RefCell<Vec<usize>>,
     uso_apps: RefCell<Uso>,
     uso_simbolos: RefCell<Uso>,
-    /// La carpeta de emoji abierta, si hay.
+    /// La carpeta abierta, si hay: un grupo de emoji o, en el modo Calendario, un servicio.
     carpeta: Cell<Option<usize>>,
+    /// En el modo Calendario, la dirección copiada que todavía no está (se ofrece agregarla).
+    copiado: RefCell<Option<String>>,
     /// Sube con cada carga o cálculo pedido: una respuesta vieja que llega tarde se descarta.
     carga: Cell<u64>,
     /// Lo escrito en el launcher y su turno. La sesión sube con cada apertura o vaciado: lo
@@ -144,6 +146,10 @@ enum Accion {
     /// Lo pegado, tal cual: se busca así en el historial del portapapeles.
     Calendario(String),
     QuitarCalendario(String),
+    /// Un servicio de `agenda::SERVICIOS`: se abre como carpeta, con sus pasos.
+    Servicio(usize),
+    /// Una página en el navegador.
+    Web(&'static str),
     /// Una fila que explica.
     Ninguna,
 }
@@ -151,7 +157,7 @@ enum Accion {
 impl Accion {
     fn tipo(&self) -> TipoFila {
         match self {
-            Accion::Carpeta(_) | Accion::Calendario(_) => TipoFila::Queda,
+            Accion::Carpeta(_) | Accion::Servicio(_) | Accion::Calendario(_) => TipoFila::Queda,
             Accion::Ninguna => TipoFila::Nada,
             _ => TipoFila::Cierra,
         }
@@ -208,6 +214,7 @@ impl Launcher {
             uso_apps: RefCell::new(uso_apps),
             uso_simbolos: RefCell::new(uso_simbolos),
             carpeta: Cell::new(None),
+            copiado: RefCell::new(None),
             carga: Cell::new(0),
             texto: RefCell::default(),
             turno: Cell::new((0, 0)),
@@ -320,7 +327,11 @@ impl Launcher {
                 i.ciudades.replace(Catalogo::default());
                 self.pintar(Vec::new(), "", 0);
             }
-            Modo::Calendario => self.url_pegada(),
+            Modo::Calendario => {
+                i.copiado.replace(None);
+                self.url_pegada();
+                self.leer_copiado();
+            }
         }
     }
 
@@ -340,6 +351,7 @@ impl Launcher {
         // Lo pegado no se queda guardado.
         if i.modo.get() == Modo::Calendario {
             i.texto.borrow_mut().clear();
+            i.copiado.replace(None);
             i.calendario.replace(Catalogo::default());
         }
     }
@@ -445,7 +457,7 @@ impl Launcher {
             resaltes: Vec::new(),
             resaltes_generico: Vec::new(),
             tipo: accion.tipo(),
-            carpeta: matches!(accion, Accion::Carpeta(_)),
+            carpeta: matches!(accion, Accion::Carpeta(_) | Accion::Servicio(_)),
         }
     }
 
@@ -612,26 +624,93 @@ impl Launcher {
         }
     }
 
-    /// Sin texto, para qué sirve y los que ya están; con texto, si sirve. La URL completa no
-    /// se muestra: es una credencial.
+    /// Sin texto, lo copiado si es una dirección, para qué sirve, dónde está en cada servicio
+    /// y los que ya están; con texto, si sirve. Adentro de un servicio, sus pasos. La URL
+    /// completa no se muestra: es una credencial.
     fn url_pegada(&self) {
+        let i = &self.inner;
         let texto = self.texto().trim().to_owned();
         let mut c = Catalogo {
             cargado: true,
             ..Default::default()
         };
         let agregar = |c: &mut Catalogo, icono, nombre: &str, generico: Option<String>, accion| {
+            let id = match &accion {
+                Accion::Servicio(n) => format!("servicio:{n}"), // no-tr
+                _ => nombre.to_owned(),
+            };
             self.agregar(
                 c,
-                Entrada::new(nombre, nombre, &[]),
+                Entrada::new(&id, nombre, &[]),
                 Icono::Nombre(icono),
                 nombre.to_owned(),
                 generico,
                 accion,
             );
         };
-        if texto.is_empty() {
-            let calendarios = crate::agenda::calendarios();
+        if !texto.is_empty() {
+            match crate::agenda::dominio(&texto) {
+                Some(dominio) => agregar(
+                    &mut c,
+                    "list-add-symbolic",
+                    tr!("Agregar este calendario"),
+                    Some(dominio),
+                    Accion::Calendario(texto),
+                ),
+                None => agregar(
+                    &mut c,
+                    "dialog-warning-symbolic",
+                    tr!("No es una dirección de calendario"),
+                    Some(tr!("empieza con https:// o webcal://").into()),
+                    Accion::Ninguna,
+                ),
+            }
+        } else if let Some(s) = i
+            .carpeta
+            .get()
+            .and_then(|n| crate::agenda::SERVICIOS.get(n))
+        {
+            agregar(
+                &mut c,
+                "web-browser-symbolic",
+                &trf!("Abrir {} en el navegador", s.nombre),
+                crate::agenda::dominio(s.pagina),
+                Accion::Web(s.pagina),
+            );
+            for (n, (paso, aclaracion)) in s.pasos.iter().enumerate() {
+                agregar(
+                    &mut c,
+                    "dialog-information-symbolic",
+                    &format!("{}. {}", n + 1, morgan_idioma::t(paso)),
+                    (!aclaracion.is_empty()).then(|| morgan_idioma::t(aclaracion).to_owned()),
+                    Accion::Ninguna,
+                );
+            }
+            agregar(
+                &mut c,
+                "dialog-warning-symbolic",
+                morgan_idioma::t(s.nota),
+                None,
+                Accion::Ninguna,
+            );
+            agregar(
+                &mut c,
+                "edit-paste-symbolic",
+                tr!("Volvé acá con la dirección copiada"),
+                Some(tr!("se agrega con Enter").into()),
+                Accion::Ninguna,
+            );
+        } else {
+            let copiado = i.copiado.borrow().clone();
+            if let Some(dominio) = copiado.as_deref().and_then(crate::agenda::dominio) {
+                agregar(
+                    &mut c,
+                    "list-add-symbolic",
+                    tr!("Agregar el calendario que copiaste"),
+                    Some(dominio),
+                    Accion::Calendario(copiado.unwrap_or_default()),
+                );
+            }
             agregar(
                 &mut c,
                 "x-office-calendar-symbolic",
@@ -643,17 +722,19 @@ impl Launcher {
                 &mut c,
                 "edit-paste-symbolic",
                 tr!("Pegar acá la dirección iCal secreta"),
-                Some(tr!("Google, Outlook, iCloud…").into()),
+                Some(tr!("o elegí tu servicio abajo").into()),
                 Accion::Ninguna,
             );
-            agregar(
-                &mut c,
-                "dialog-information-symbolic",
-                tr!("En Google: Integrar el calendario"),
-                Some(tr!("Dirección secreta en formato iCal").into()),
-                Accion::Ninguna,
-            );
-            for cal in calendarios {
+            for (n, s) in crate::agenda::SERVICIOS.iter().enumerate() {
+                agregar(
+                    &mut c,
+                    "web-browser-symbolic",
+                    s.nombre,
+                    Some(tr!("dónde está la dirección").into()),
+                    Accion::Servicio(n),
+                );
+            }
+            for cal in crate::agenda::calendarios() {
                 let leido = match cal.leido.and_then(|d| d.format("%H:%M").ok()) {
                     Some(h) => trf!("en uso · leído a las {}", h),
                     None => tr!("en uso · todavía sin leer").into(),
@@ -666,25 +747,50 @@ impl Launcher {
                     Accion::QuitarCalendario(cal.id),
                 );
             }
-        } else if let Some(dominio) = crate::agenda::dominio(&texto) {
-            agregar(
-                &mut c,
-                "list-add-symbolic",
-                tr!("Agregar este calendario"),
-                Some(dominio),
-                Accion::Calendario(texto),
-            );
-        } else {
-            agregar(
-                &mut c,
-                "dialog-warning-symbolic",
-                tr!("No es una dirección de calendario"),
-                Some(tr!("empieza con https:// o webcal://").into()),
-                Accion::Ninguna,
-            );
         }
-        self.inner.calendario.replace(c);
+        i.calendario.replace(c);
         self.mostrar(OrdenBusqueda::Original, false);
+    }
+
+    fn abrir_servicio(&self, n: usize) {
+        let Some(s) = crate::agenda::SERVICIOS.get(n) else {
+            return;
+        };
+        self.inner.carpeta.set(Some(n));
+        self.vaciar_texto(s.nombre);
+        self.url_pegada();
+    }
+
+    /// El portapapeles se lee aparte: `wl-paste` espera a quien tenga lo copiado.
+    fn leer_copiado(&self) {
+        let yo = self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let copiado = gio::spawn_blocking(crate::agenda::copiado)
+                .await
+                .ok()
+                .flatten();
+            let i = &yo.inner;
+            if copiado.is_none() || !yo.abierto() || i.modo.get() != Modo::Calendario {
+                return;
+            }
+            i.copiado.replace(copiado);
+            if i.carpeta.get().is_none() && yo.texto().trim().is_empty() {
+                yo.url_pegada();
+            }
+        });
+    }
+
+    /// Vuelve a pintar la lista que se ve con la fila de ese id elegida.
+    fn elegir_entrada(&self, id: &str) {
+        let i = &self.inner;
+        let visibles = i.visibles.borrow().clone();
+        let posicion = {
+            let c = self.catalogo(i.modo.get()).borrow();
+            visibles.iter().position(|&v| c.entradas[v].id == id)
+        };
+        if let Some(p) = posicion {
+            self.pintar(visibles, "", p);
+        }
     }
 
     /// Se prueba antes de guardarla; mientras, una fila lo dice, y si falla, por qué.
@@ -692,7 +798,11 @@ impl Launcher {
         let i = &self.inner;
         i.carga.set(i.carga.get() + 1);
         let carga = i.carga.get();
-        self.aviso_calendario("content-loading-symbolic", tr!("Probando la dirección…"), None);
+        self.aviso_calendario(
+            "content-loading-symbolic",
+            tr!("Probando la dirección…"),
+            None,
+        );
         let yo = self.clone();
         glib::MainContext::default().spawn_local(async move {
             let r = yo.inner.agenda.agregar(&texto).await;
@@ -704,11 +814,9 @@ impl Launcher {
                     yo.cerrar();
                     yo.volver_al_menu(ParaElMenu::Calendario);
                 }
-                Err(e) => yo.aviso_calendario(
-                    "dialog-warning-symbolic",
-                    tr!("No se agregó"),
-                    Some(e),
-                ),
+                Err(e) => {
+                    yo.aviso_calendario("dialog-warning-symbolic", tr!("No se agregó"), Some(e))
+                }
             }
         });
     }
@@ -854,6 +962,12 @@ impl Launcher {
     fn cerrar_carpeta(&self) {
         let i = &self.inner;
         let Some(g) = i.carpeta.take() else { return };
+        if i.modo.get() == Modo::Calendario {
+            self.vaciar_texto(tr!("Dirección iCal secreta…"));
+            self.url_pegada();
+            self.elegir_entrada(&format!("servicio:{g}")); // no-tr
+            return;
+        }
         self.vaciar_texto(tr!("Buscar…"));
         let visibles = self.visibles_simbolos();
         let id = format!("carpeta:{g}"); // no-tr
@@ -891,6 +1005,10 @@ impl Launcher {
                 self.abrir_carpeta(g);
                 return;
             }
+            Accion::Servicio(n) => {
+                self.abrir_servicio(n);
+                return;
+            }
             Accion::Ninguna => return,
             _ => {}
         }
@@ -922,7 +1040,12 @@ impl Launcher {
                 }
                 self.volver_al_menu(ParaElMenu::Calendario);
             }
-            Accion::Calendario(_) | Accion::Carpeta(_) | Accion::Ninguna => {}
+            Accion::Web(url) => {
+                if let Err(e) = comando::abrir_web(url) {
+                    eprintln!("morgan: launcher: {e}");
+                }
+            }
+            Accion::Calendario(_) | Accion::Carpeta(_) | Accion::Servicio(_) | Accion::Ninguna => {}
             // Releídos al ejecutar: entre abrir y elegir, el compositor pudo releer la config y
             // la referencia de entonces ser de otra acción.
             Accion::Atajo(descripcion, teclas) => {

@@ -198,6 +198,15 @@ pub fn abrir(ruta: &std::path::Path, otro_tipo: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Una página en el navegador predeterminado, fuera del cgroup de morgan como `abrir`.
+pub fn abrir_web(url: &str) -> Result<(), String> {
+    let app = gio::AppInfo::default_for_uri_scheme("https")
+        .ok_or(tr!("no hay navegador predeterminado"))?;
+    let id = app.id().ok_or(tr!("la app predeterminada no tiene .desktop"))?;
+    lanzar_app(&id, &[url]);
+    Ok(())
+}
+
 /// Con uwsm, `uwsm stop` (su doc pide que la termine él).
 pub fn salir_de_la_sesion() -> &'static [&'static str] {
     use morgan_ipc::compositor::Tipo;

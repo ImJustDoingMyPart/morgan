@@ -67,6 +67,103 @@ pub fn dominio(texto: &str) -> Option<String> {
     url["https://".len()..].split('/').next().map(str::to_owned)
 }
 
+/// Dónde da cada servicio la dirección: la página que la tiene (las tres se abrieron con una
+/// cuenta iniciada el 2026-12-06) y lo que queda por hacer ahí, que morgan no puede: elegir el
+/// calendario y publicarlo.
+pub struct Servicio {
+    pub nombre: &'static str,
+    pub pagina: &'static str,
+    /// Cada paso con su aclaración (vacía si no hay), para traducir con `morgan_idioma::t`.
+    /// Cortos: el launcher tiene ancho fijo y corta lo que no entra.
+    pub pasos: &'static [(&'static str, &'static str)],
+    /// Lo que conviene saber antes, en una fila aparte.
+    pub nota: &'static str,
+}
+
+pub const SERVICIOS: [Servicio; 3] = [
+    Servicio {
+        nombre: "Google Calendar", // no-tr
+        // Sin el id del calendario (lleva la cuenta) no hay enlace a uno solo.
+        pagina: "https://calendar.google.com/calendar/r/settings",
+        pasos: &[
+            (
+                tr_const!("Elegí el calendario a la izquierda"),
+                tr_const!("en «Mis calendarios»"),
+            ),
+            (tr_const!("Bajá hasta «Integrar el calendario»"), ""),
+            (tr_const!("Copiá la «Dirección secreta en formato iCal»"), ""),
+        ],
+        nota: tr_const!("Si no aparece, tu cuenta de trabajo o estudio no lo permite"),
+    },
+    Servicio {
+        nombre: "Outlook", // no-tr
+        pagina: "https://outlook.live.com/calendar/0/options/calendar/SharedCalendars",
+        pasos: &[
+            (
+                tr_const!("En «Publicar un calendario», elegí uno"),
+                tr_const!("y los permisos"),
+            ),
+            (tr_const!("Tocá «Publicar»"), ""),
+            (tr_const!("Copiá el vínculo ICS"), tr_const!("el HTML no sirve")),
+        ],
+        nota: tr_const!("Con todos los detalles se ven los títulos"),
+    },
+    Servicio {
+        nombre: "iCloud", // no-tr
+        pagina: "https://www.icloud.com/calendar/",
+        pasos: &[
+            (
+                tr_const!("Pasá el cursor por el calendario"),
+                tr_const!("en la barra lateral"),
+            ),
+            (tr_const!("Tocá el botón de compartir que aparece"), ""),
+            (tr_const!("Activá «Calendario público» y tocá «Copiar»"), ""),
+        ],
+        nota: tr_const!("Público quiere decir que lo ve cualquiera que tenga el enlace"),
+    },
+];
+
+/// Lo copiado, si es una dirección de calendario que todavía no está: se ofrece agregarla. Se
+/// lee solo el texto (una imagen copiada no se baja entera).
+pub fn copiado() -> Option<String> {
+    let texto = salida(&["wl-paste", "--no-newline", "--type", "text"], None).ok()?;
+    let texto = texto.trim();
+    let url = normalizar(texto)?;
+    (!urls().contains(&url)).then(|| texto.to_owned())
+}
+
+/// Los enlaces que los servicios dan al lado de la dirección y no son el calendario: se
+/// reconocen sin bajarlos.
+fn confusion(url: &str) -> Option<&'static str> {
+    let ruta = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    if ruta.ends_with(".html") || ruta.ends_with(".htm") {
+        return Some(tr!(
+            "es el vínculo HTML; copiá el ICS"
+        ));
+    }
+    if ruta.starts_with("https://calendar.google.com/calendar/embed") {
+        return Some(tr!(
+            "es para insertar en una web; copiá la secreta"
+        ));
+    }
+    None
+}
+
+/// La pública de Google solo baja si el calendario es público: si no, el error lo dice.
+fn motivo_en(url: &str, codigo: Option<i32>) -> &'static str {
+    if codigo == Some(22)
+        && url.starts_with("https://calendar.google.com/calendar/ical/")
+        && url.contains("/public/")
+    {
+        return tr!("es la pública; copiá la secreta, justo debajo");
+    }
+    motivo(codigo)
+}
+
 fn nombre(url: &str) -> String {
     if url.starts_with("file://") {
         return tr!("un archivo local").to_owned();
@@ -182,6 +279,9 @@ impl Agenda {
     pub async fn agregar(&self, texto: &str) -> Result<(), String> {
         let url = normalizar(texto)
             .ok_or_else(|| tr!("no es una dirección https:// ni webcal://").to_owned())?;
+        if let Some(e) = confusion(&url) {
+            return Err(e.to_owned());
+        }
         let ics = bajar(&url).await?;
         let mut lista = std::fs::read_to_string(archivo_urls()).unwrap_or_default();
         if !urls().contains(&url) {
@@ -292,11 +392,11 @@ async fn feed(url: &str) -> Option<String> {
 
 /// El error es para mostrar.
 async fn bajar(url: &str) -> Result<String, String> {
-    let url = url.to_owned();
-    let ics = gio::spawn_blocking(move || curl(&url))
+    let copia = url.to_owned();
+    let ics = gio::spawn_blocking(move || curl(&copia))
         .await
         .map_err(|_| tr!("no se pudo bajar").to_owned())?
-        .map_err(|codigo| motivo(codigo).to_owned())?;
+        .map_err(|codigo| motivo_en(url, codigo).to_owned())?;
     if !ics.contains("BEGIN:VCALENDAR") {
         return Err(tr!("lo que devuelve no es un calendario").to_owned());
     }
@@ -497,6 +597,39 @@ mod tests {
             assert_eq!(normalizar(malo), None, "{malo}");
         }
         assert_eq!(dominio(g).as_deref(), Some("calendar.google.com"));
+    }
+
+    #[test]
+    fn los_enlaces_vecinos_se_reconocen_sin_bajarlos() {
+        let html = "https://outlook.live.com/owa/calendar/abc/def/calendar.html";
+        let ics = "https://outlook.live.com/owa/calendar/abc/def/calendar.ics";
+        let insertar = "https://calendar.google.com/calendar/embed?src=x%40gmail.com&ctz=America";
+        assert!(confusion(html).is_some());
+        assert!(confusion(&format!("{html}?x=1")).is_some());
+        assert!(confusion(insertar).is_some());
+        assert_eq!(confusion(ics), None);
+        let secreta =
+            "https://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics";
+        assert_eq!(confusion(secreta), None);
+    }
+
+    #[test]
+    fn la_publica_de_google_dice_que_falta_la_secreta() {
+        let publica = "https://calendar.google.com/calendar/ical/x%40gmail.com/public/basic.ics";
+        let secreta =
+            "https://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics";
+        assert_ne!(motivo_en(publica, Some(22)), motivo(Some(22)));
+        assert_eq!(motivo_en(publica, Some(6)), motivo(Some(6)));
+        assert_eq!(motivo_en(secreta, Some(22)), motivo(Some(22)));
+    }
+
+    #[test]
+    fn cada_servicio_abre_una_pagina_https_con_sus_pasos() {
+        for s in &SERVICIOS {
+            assert!(s.pagina.starts_with("https://"), "{}", s.nombre);
+            assert!(dominio(s.pagina).is_some(), "{}", s.nombre);
+            assert!(!s.pasos.is_empty() && !s.nota.is_empty(), "{}", s.nombre);
+        }
     }
 
     #[test]

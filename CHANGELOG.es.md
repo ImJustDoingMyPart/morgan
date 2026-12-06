@@ -6,6 +6,8 @@
 
 Las miniaturas de fondos borrados, movidos o renombrados salen de la caché al abrir el selector de fondos.
 
+Agregar un calendario ya no obliga a buscar dónde está su dirección. En Shell › Clima y calendario › Calendario, Google Calendar, Outlook e iCloud abren la página de su configuración en el navegador y muestran los pasos que quedan ahí. Al volver, si lo copiado es la dirección de un calendario, la primera fila ofrece agregarla con un Enter. Si se pega el vínculo HTML de Outlook, el de insertar de Google o la dirección pública de Google en lugar de la secreta, el aviso dice cuál hay que copiar.
+
 ## 0.3.7 · 2026-11-30
 
 ### Cuotas de IA en el dock
