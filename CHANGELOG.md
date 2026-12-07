@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+Critical notifications that come without an icon now show a warning triangle.
+
 Thumbnails of wallpapers that were deleted, moved or renamed are removed from the cache when the wallpaper picker opens.
 
 Adding a calendar no longer means hunting for its address. In Shell › Weather and calendar › Calendar, Google Calendar, Outlook and iCloud open their settings page in the browser and list the steps left there. Back in morgan, if the clipboard holds a calendar address, the first row offers to add it with Enter. Pasting Outlook's HTML link, Google's embed link or Google's public address instead of the secret one gets a notice saying which one to copy.

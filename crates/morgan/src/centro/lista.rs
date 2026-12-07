@@ -12,7 +12,7 @@ use morgan_motor::vello::peniko::ImageData;
 
 use super::dibujo::avisos::tam_previa_en;
 use super::vista::{Aviso, Grupo};
-use crate::notificaciones::modelo::{self, Imagen, Notificacion};
+use crate::notificaciones::modelo::{self, Imagen, Notificacion, Urgencia};
 use crate::notificaciones::{Notificaciones, captura};
 use crate::pixeles;
 
@@ -145,7 +145,14 @@ impl Lista {
                 ),
                 None,
             ),
-            None => (n.imagen.clone(), n.icono_app.clone()),
+            // Una crítica sin ícono propio lleva el de advertencia: de puro texto desentonaba.
+            None => (
+                n.imagen.clone().or_else(|| {
+                    (n.urgencia == Urgencia::Critica)
+                        .then(|| Imagen::Nombre("dialog-warning-symbolic".into()))
+                }),
+                n.icono_app.clone(),
+            ),
         };
         let icono = matches!(columna, Some(Imagen::Nombre(_)));
         let tam = if icono {
