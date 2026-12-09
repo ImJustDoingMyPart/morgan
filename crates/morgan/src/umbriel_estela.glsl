@@ -14,8 +14,8 @@
 const float VIDA = 0.3;       // s, lo que dura una muestra
 const float ANCHO_MIN = 1.0;  // px lógicos, en la cola
 const float ANCHO_MAX = 7.0;  // px lógicos, en la punta y con el mouse rápido
-const float LENTO = 250.0;    // px/s: por debajo, la estela no se ve
-const float RAPIDO = 1500.0;  // px/s: desde acá, la estela está entera
+const float LENTO = 1500.0;   // px/s: por debajo, la estela no se ve
+const float RAPIDO = 3500.0;  // px/s: desde acá, la estela está entera
 const float OPACIDAD = 0.85;
 
 // Cuánto de la estela se muestra según la velocidad del tramo.
