@@ -420,10 +420,21 @@ impl Umbriel {
             .await
             .map_err(|(_, e)| e)?;
         let lineas = gio::DataInputStream::new(&conexion.input_stream());
+        // La estela del cursor desactiva el envío directo de pantalla: en un juego se apaga.
+        let mut estela_apagada = false;
         while let Some(linea) = lineas.read_line_future(glib::Priority::DEFAULT).await? {
             let linea = String::from_utf8_lossy(&linea);
             if let Err(e) = self.evento(c, &linea) {
                 eprintln!("morgan: umbriel: evento ilegible: {e}");
+            }
+            let juego = c.juego.get();
+            if juego != estela_apagada {
+                estela_apagada = juego;
+                if juego {
+                    self.hacer("effect-cursor-set", json!({ "effect": "off" })).await;
+                } else {
+                    self.hacer("effect-cursor-reset", json!({})).await;
+                }
             }
         }
         eprintln!("morgan: Umbriel cerró el socket de eventos");

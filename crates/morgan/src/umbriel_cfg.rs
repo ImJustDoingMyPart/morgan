@@ -49,6 +49,8 @@ pub fn ruta_cambios(ruta_config: &Path) -> PathBuf {
 /// El shader del borde, al lado de `morgan.toml`: el preset lo nombra relativo a ese archivo.
 const SHADER: &str = "morgan-borde.glsl"; // no-tr
 const PRESET: &str = "morgan-borde"; // no-tr
+const SHADER_ESTELA: &str = "morgan-estela.glsl"; // no-tr
+const PRESET_ESTELA: &str = "morgan-estela"; // no-tr
 
 /// `SUPER + ALT + L` de Hyprland a `Super+Alt+L`. `None` para lo que Umbriel no tiene igual
 /// (un código de tecla, un botón del mouse con nombre de Hyprland).
@@ -156,7 +158,8 @@ fn apariencia(c: &Config) -> toml::Table {
          [animation.layers]\nenabled = true\ncurve = \"morgan_decel\"\nduration_ms = {e}\n\n\
          [appearance.shadow]\nenabled = false\n\n\
          [effects.preset.{PRESET}]\nkind = \"border\"\nshader = \"{SHADER}\"\npalette = true\nanimated = false\npadding = {MARGEN}\n\n\
-         [effects]\nborder = \"{PRESET}\"\n", // no-tr
+         [effects.preset.{PRESET_ESTELA}]\nkind = \"cursor\"\nshader = \"{SHADER_ESTELA}\"\npalette = true\nradius = 24\n\n\
+         [effects]\nborder = \"{PRESET}\"\ncursor = \"{PRESET_ESTELA}\"\n", // no-tr
         c_v = comp.curva,
         c_w = comp.curva_workspace,
         e = t.entrar,
@@ -395,6 +398,11 @@ pub async fn aplicar_con(
     if std::fs::read_to_string(&glsl).ok().as_deref() != Some(shader.as_str()) {
         escribir(&glsl, &shader)?;
     }
+    let glsl_estela = destino.with_file_name(SHADER_ESTELA);
+    let estela = include_str!("umbriel_estela.glsl");
+    if std::fs::read_to_string(&glsl_estela).ok().as_deref() != Some(estela) {
+        escribir(&glsl_estela, estela)?;
+    }
     let nuevo = toml_con(c, con_grim, &colores_tema(), &menu);
     if std::fs::read_to_string(&destino).ok().as_deref() == Some(nuevo.as_str()) {
         return Ok(());
@@ -590,6 +598,7 @@ mod tests {
         let ruta = dir.join("config.toml");
         std::fs::write(&ruta, &t).unwrap();
         std::fs::write(dir.join(SHADER), shader(&Config::default())).unwrap();
+        std::fs::write(dir.join(SHADER_ESTELA), include_str!("umbriel_estela.glsl")).unwrap();
         let s = std::process::Command::new("umbriel")
             .args(["config", "validate", "-c"])
             .arg(&ruta)
