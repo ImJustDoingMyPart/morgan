@@ -158,7 +158,7 @@ fn apariencia(c: &Config) -> toml::Table {
          [animation.layers]\nenabled = true\ncurve = \"morgan_decel\"\nduration_ms = {e}\n\n\
          [appearance.shadow]\nenabled = false\n\n\
          [effects.preset.{PRESET}]\nkind = \"border\"\nshader = \"{SHADER}\"\npalette = true\nanimated = false\npadding = {MARGEN}\n\n\
-         [effects.preset.{PRESET_ESTELA}]\nkind = \"cursor\"\nshader = \"{SHADER_ESTELA}\"\npalette = true\nradius = 24\n\n\
+         [effects.preset.{PRESET_ESTELA}]\nkind = \"cursor\"\nshader = \"{SHADER_ESTELA}\"\npalette = true\nradius = 40\n\n\
          [effects]\nborder = \"{PRESET}\"\ncursor = \"{PRESET_ESTELA}\"\n", // no-tr
         c_v = comp.curva,
         c_w = comp.curva_workspace,
