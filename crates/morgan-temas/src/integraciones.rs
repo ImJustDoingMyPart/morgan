@@ -374,6 +374,59 @@ fn bat(r: &Rutas) -> Result<(), String> {
     .map_err(|e| format!("bat: {e}")) // no-tr
 }
 
+/// Del par `<x>-a`/`<x>-b` de `gtk`, cada uno importa un tema base (`adw-gtk3-dark`, por
+/// ejemplo) antes de los colores de morgan. La base fija dejaba oscuro a Brave en modo GTK con un
+/// tema claro: acá se pasa a la variante del modo (`adw-gtk3` o `adw-gtk3-dark`), si existe.
+/// Corre antes de alternar el par, así la alternancia ya lee la base nueva.
+pub fn base_gtk(r: &Rutas, oscuro: bool) -> Result<(), String> {
+    let Ok(out) = Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "gtk-theme"]).output() else {
+        return Ok(());
+    };
+    let actual = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_owned();
+    let Some(base) = actual.strip_suffix("-a").or(actual.strip_suffix("-b")) else { return Ok(()) };
+    let dirs = [r.datos[0].join("themes"), r.home.join(".themes")];
+    let mut sistema: Vec<PathBuf> = dirs.to_vec();
+    sistema.extend(r.datos.iter().skip(1).map(|d| d.join("themes")));
+    let existe = |tema: &str| sistema.iter().any(|d| d.join(tema).join("gtk-3.0").is_dir());
+    for d in &dirs {
+        for sufijo in ["-a", "-b"] {
+            let css = d.join(format!("{base}{sufijo}")).join("gtk-3.0/gtk.css");
+            let Ok(antes) = std::fs::read_to_string(&css) else { continue };
+            let nuevo = base_del_modo(&antes, oscuro, existe);
+            if nuevo != antes {
+                std::fs::write(&css, nuevo).map_err(|e| format!("{}: {e}", css.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Cada `@import` de `…/themes/<tema>/gtk-3.0/…` pasa a `<tema>-dark` o a `<tema>` sin `-dark`,
+/// según el modo, si ese tema existe.
+fn base_del_modo(css: &str, oscuro: bool, existe: impl Fn(&str) -> bool) -> String {
+    let mut s: String = css
+        .lines()
+        .map(|l| {
+            let Some((antes, resto)) = l.split_once("/themes/") else { return l.to_owned() };
+            let Some((tema, despues)) = resto.split_once("/gtk-3.0/") else { return l.to_owned() };
+            if !l.trim_start().starts_with("@import") {
+                return l.to_owned();
+            }
+            let claro = tema.strip_suffix("-dark").unwrap_or(tema);
+            let quiero = if oscuro { format!("{claro}-dark") } else { claro.to_owned() };
+            if quiero == tema || !existe(&quiero) {
+                return l.to_owned();
+            }
+            format!("{antes}/themes/{quiero}/gtk-3.0/{despues}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if css.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
 /// GTK3 (y Chromium en modo GTK) lee `gtk-3.0/gtk.css` una vez, pero relee el tema con
 /// nombre cuando el nombre cambia. Si el tema GTK es uno de un par idéntico `<x>-a`/`<x>-b`
 /// que importa `gtk-3.0/theme.css`, se pasa al otro y todo repinta en vivo. Sin el par, nada.
@@ -470,6 +523,19 @@ fn ini_oscuro(texto: &str, oscuro: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_base_gtk_sigue_al_modo() {
+        let css = "/* par */\n@import url(\"/usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css\");\n@import url(\"/h/.config/gtk-3.0/theme.css\");\n";
+        let todos = |_: &str| true;
+        let claro = base_del_modo(css, false, todos);
+        assert!(claro.contains("/themes/adw-gtk3/gtk-3.0/gtk.css"), "{claro}");
+        assert!(claro.contains("/h/.config/gtk-3.0/theme.css") && claro.ends_with('\n'));
+        assert_eq!(base_del_modo(&claro, true, todos), css, "ida y vuelta");
+        assert_eq!(base_del_modo(css, true, todos), css, "ya oscuro");
+        // Sin variante clara instalada, no se toca.
+        assert_eq!(base_del_modo(css, false, |t: &str| t.ends_with("-dark")), css);
+    }
 
     #[test]
     fn el_modo_en_settings_ini() {

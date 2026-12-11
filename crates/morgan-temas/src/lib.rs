@@ -228,7 +228,11 @@ pub fn aplicar(r: &Rutas, tema: &str, imagen: Option<&Path>) -> Result<Informe, 
     render::renderizar(r, &plantillas, &datos)?;
     escribir(&r.archivo_activo(), &format!("{tema}\n"))?;
     escribir(&r.archivo_version(), &format!("{VERSION}\n"))?;
+    let base = integraciones::base_gtk(r, oscuro);
     let mut inf = integraciones::desplegar(r);
+    if let Err(e) = base {
+        inf.avisos.push(e);
+    }
     integraciones::esquema(r, oscuro, &mut inf);
     Ok(inf)
 }

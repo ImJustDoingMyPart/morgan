@@ -10,6 +10,8 @@ Light themes. Eight official light palettes join the presets: Flexoki Light, Gru
 
 With Matugen in light mode, the white of the theme is no longer Material's flat white: it is a paper faintly tinted with the wallpaper's color, so it changes from one wallpaper to the next as much as the dark one does. Accents that Matugen leaves almost black (with the Content type and a dark wallpaper) are lightened until they read as accents and not as text. Papirus and Tela-circle icons switch to their light variant on a light theme.
 
+Brave and the other apps that use the GTK theme turn light with a light theme: if the GTK theme is an `-a`/`-b` pair that imports a base theme with light and dark variants (such as `adw-gtk3` and `adw-gtk3-dark`), morgan switches the base with the mode.
+
 Changing theme or wallpaper no longer swaps colors at once. The bar, dock, center and menus fade from one theme to the other in 0.8 s, and the other apps switch halfway through the wallpaper transition, all together. The fade and the wallpaper transition run at the monitor's refresh rate (the transition used to run at 60 frames per second, which looked choppy on a fast monitor).
 
 Appearance › Theme and colors starts with a Mode row, dark or light. The preset gallery shows only the themes of the current mode (Matugen is always there), and switching mode moves to the matching theme of the other mode, or to Matugen if the current one has none. The Variant row of the Matugen section is gone: its job is now the Mode row.
