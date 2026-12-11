@@ -143,12 +143,15 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
     }
     // La misma regla para los cuatro acentos, con los tonos de M3 como guía: el contenedor
     // es el acento hundido en el fondo; "fixed", el acento aclarado hacia el texto.
+    let clara = luminancia(&f) >= 0.18;
+    let contenedor = c("bg2")?;
     for (rol, col) in [
         ("primary", primario.clone()),
         ("secondary", c("secondary")?),
         ("tertiary", c("tertiary")?),
         ("error", c("red")?),
     ] {
+        let col = if clara { legible(&col, &[&f, &contenedor]) } else { col };
         poner(rol, &col);
         poner(&format!("on_{rol}"), &f0);
         poner(&format!("{rol}_container"), &mezcla(&col, &f, 0.35));
@@ -170,20 +173,70 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
     Ok(r)
 }
 
-/// Un tema curado es oscuro: las variantes `light` que piden algunos templates reciben los
-/// mismos colores.
 /// Si el fondo es oscuro: su luminancia relativa (sRGB, WCAG) por debajo de 0,18, donde el
 /// texto blanco y el negro contrastan igual. Un tema curado claro del usuario sale claro sin
 /// tener que declararlo.
 pub fn es_oscura(roles: &BTreeMap<String, String>) -> bool {
-    let Some(hex) = roles.get("background").map(|h| h.trim_start_matches('#')) else {
-        return true;
-    };
-    let canal = |i: usize| {
-        let c = f64::from(u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0)) / 255.0;
+    roles.get("background").is_none_or(|h| luminancia(h) < 0.18)
+}
+
+/// Luminancia relativa sRGB (WCAG) de un `#rrggbb`; un valor ilegible cuenta como negro.
+fn luminancia(hex: &str) -> f64 {
+    let [r, g, b] = rgb(hex).unwrap_or_default();
+    let canal = |v: u8| {
+        let c = f64::from(v) / 255.0;
         if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
     };
-    0.2126 * canal(0) + 0.7152 * canal(2) + 0.0722 * canal(4) < 0.18
+    0.2126 * canal(r) + 0.7152 * canal(g) + 0.0722 * canal(b)
+}
+
+/// Relación de contraste WCAG entre dos `#rrggbb`.
+fn contraste(a: &str, b: &str) -> f64 {
+    let (la, lb) = (luminancia(a), luminancia(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Lo mínimo para leer texto cómodo (WCAG AA).
+const CONTRASTE_TEXTO: f64 = 4.5;
+
+/// Un acento para usar como letra sobre los `fondos` de un tema claro: el mismo si ya llega a
+/// 4,5:1 contra todos, y si no, más oscuro, con el mismo matiz y la misma saturación, lo justo
+/// para llegar. Los colores oficiales de varios temas claros (Everforest, Solarized, Tokyo Night
+/// Day, Rosé Pine Dawn) quedan entre 3:1 y 4:1 sobre su fondo; el archivo de la paleta conserva
+/// el valor del autor. Mezclarlos con la tinta los dejaba todos del mismo gris.
+fn legible(col: &str, fondos: &[&str]) -> String {
+    let (h, s, l) = a_hsl(col);
+    std::iter::once(col.to_owned())
+        .chain((1..=100).map(|k| de_hsl(h, s, l * (1.0 - f64::from(k) / 100.0))))
+        .find(|m| fondos.iter().all(|f| contraste(m, f) >= CONTRASTE_TEXTO))
+        .unwrap_or_else(|| "#000000".to_owned())
+}
+
+/// `#rrggbb` a matiz (0 a 360), saturación y luminosidad (0 a 1) de HSL.
+fn a_hsl(hex: &str) -> (f64, f64, f64) {
+    let [r, g, b] = rgb(hex).unwrap_or_default().map(|v| f64::from(v) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (m, _) = matiz_y_saturacion(hex);
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
+    (m, s, l)
+}
+
+fn de_hsl(h: f64, s: f64, l: f64) -> String {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match (h / 60.0) as u32 % 6 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let byte = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b))
 }
 
 pub fn json_curado(roles: &BTreeMap<String, String>) -> Value {
@@ -209,7 +262,93 @@ pub fn json_matugen(mut volcado: Value) -> Result<Value, String> {
             .ok_or_else(|| trf!("el volcado de matugen no trae `{}`", rol))?;
         colores.insert(format!("term{i}"), v);
     }
+    poner_papel(colores);
     Ok(volcado)
+}
+
+/// Un blanco de tema claro: los seis fondos de la escalera de morgan, del más claro al más
+/// oscuro (`bg0`, `bg1`, `bg`, `bg2`, `bg3`, `bg4`).
+pub struct Papel {
+    pub nombre: &'static str,
+    pub fondos: [&'static str; 6],
+}
+
+pub const PAPELES: [Papel; 4] = [
+    Papel { nombre: "marfil", fondos: ["#fdfcf8", "#f8f6ef", "#f4f1e8", "#ece8dc", "#e2ddcf", "#d1cbb9"] },
+    Papel { nombre: "papel", fondos: ["#fcf8ec", "#f7f1e0", "#f3ecd9", "#ebe3cd", "#e1d8bf", "#d0c5a8"] },
+    Papel { nombre: "pergamino", fondos: ["#faf2d8", "#f4ebcc", "#efe4c2", "#e6d9b3", "#dccea4", "#c9b98a"] },
+    Papel { nombre: "hueso", fondos: ["#f4f1e7", "#eeeadd", "#e8e4d6", "#dfdacb", "#d4cebd", "#c1baa5"] },
+];
+
+/// Matiz (0 a 360) y saturación (0 a 1) de un `#rrggbb`.
+fn matiz_y_saturacion(hex: &str) -> (f64, f64) {
+    let [r, g, b] = rgb(hex).unwrap_or_default().map(|v| f64::from(v) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let d = max - min;
+    if d == 0.0 {
+        return (0.0, 0.0);
+    }
+    let h = if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h * 60.0, d / max)
+}
+
+/// El papel que acompaña al color de partida de matugen, por su matiz. Los cálidos (rojo,
+/// naranja, amarillo) van con el pergamino, el más amarillo; el azul y el violeta, con el papel
+/// crema, donde la tinta azul se lee natural; el verde azulado y el celeste, con el marfil, casi
+/// blanco, para que el color se note; el verde, con el hueso, apagado. Un fondo casi gris (saturación
+/// menor a 0,2) no pide nada llamativo: hueso.
+pub fn papel_para(color_de_partida: &str) -> &'static Papel {
+    let (matiz, saturacion) = matiz_y_saturacion(color_de_partida);
+    let nombre = match matiz {
+        _ if saturacion < 0.2 => "hueso",
+        m if (75.0..165.0).contains(&m) => "hueso",
+        m if (165.0..225.0).contains(&m) => "marfil",
+        m if (225.0..345.0).contains(&m) => "papel",
+        _ => "pergamino",
+    };
+    PAPELES.iter().find(|p| p.nombre == nombre).expect("papel")
+}
+
+/// En un tema de matugen claro, cambia el blanco liso de Material por el papel que va con el
+/// color de partida. Solo toca la familia de fondos y el borde tenue; los acentos y el texto
+/// siguen siendo los de matugen, que contrastan de sobra con cualquiera de los cuatro.
+fn poner_papel(colores: &mut serde_json::Map<String, Value>) {
+    let hex = |colores: &serde_json::Map<String, Value>, rol: &str| {
+        colores.get(rol)?.pointer("/default/color")?.as_str().map(str::to_owned)
+    };
+    let Some(fondo) = hex(colores, "background") else { return };
+    if luminancia(&fondo) < 0.18 {
+        return;
+    }
+    let Some(partida) = hex(colores, "source_color") else { return };
+    let [f0, f1, f, f2, f3, f4] = papel_para(&partida).fondos;
+    for (rol, color) in [
+        ("background", f),
+        ("surface", f),
+        ("surface_dim", f3),
+        ("surface_bright", f0),
+        ("surface_container_lowest", f0),
+        ("surface_container_low", f1),
+        ("surface_container", f2),
+        ("surface_container_high", f3),
+        ("surface_container_highest", f4),
+        ("surface_variant", f3),
+        ("outline_variant", f4),
+        ("inverse_on_surface", f0),
+    ] {
+        // La variante `dark` que matugen trae al lado no se toca: es la del esquema oscuro.
+        if let Some(r) = colores.get_mut(rol).and_then(Value::as_object_mut) {
+            for variante in ["default", "light"] {
+                r.insert(variante.to_owned(), json!({ "color": color }));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -293,5 +432,103 @@ terminal = [
         assert_eq!(v["colors"]["term1"], v["colors"]["error"]);
         assert_eq!(v["colors"]["term15"], v["colors"]["on_surface"]);
         assert!(json_matugen(json!({})).is_err());
+    }
+    fn curados() -> Vec<(String, toml::Table, BTreeMap<String, String>)> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/share/morgan/themes");
+        let mut v = Vec::new();
+        for e in std::fs::read_dir(dir).expect("temas") {
+            let ruta = e.expect("tema").path();
+            let texto = std::fs::read_to_string(ruta.join("palette.toml")).expect("palette.toml");
+            let roles = roles_curado(&texto).expect("roles");
+            v.push((ruta.file_name().unwrap().to_string_lossy().into_owned(), traducir(texto.parse().unwrap()), roles));
+        }
+        v
+    }
+
+    #[test]
+    fn oscurecer_conserva_el_matiz() {
+        let c = legible("#268bd2", &["#eee8d5"]);
+        assert_ne!(c, "#268bd2");
+        let (antes, despues) = (a_hsl("#268bd2"), a_hsl(&c));
+        assert!((antes.0 - despues.0).abs() < 4.0, "{c}");
+        assert_eq!(legible("#1f1f1f", &["#fdf6e3"]), "#1f1f1f");
+        // Ida y vuelta por HSL sin pérdida visible.
+        assert_eq!(de_hsl(a_hsl("#907aa9").0, a_hsl("#907aa9").1, a_hsl("#907aa9").2), "#907aa9");
+    }
+
+    #[test]
+    fn los_acentos_de_un_tema_claro_se_leen_como_letra() {
+        let mut claros = 0;
+        for (nombre, _, r) in curados() {
+            if es_oscura(&r) {
+                continue;
+            }
+            claros += 1;
+            for rol in ["primary", "secondary", "tertiary", "error"] {
+                for fondo in ["surface", "surface_container"] {
+                    let c = contraste(&r[rol], &r[fondo]);
+                    assert!(c >= CONTRASTE_TEXTO, "{nombre}: {rol} sobre {fondo} da {c:.2}");
+                }
+            }
+        }
+        assert!(claros >= 8, "faltan temas claros: {claros}");
+    }
+
+    #[test]
+    fn un_tema_oscuro_conserva_los_acentos_del_autor() {
+        for (nombre, p, r) in curados() {
+            if es_oscura(&r) {
+                assert_eq!(r["primary"], p["primary"].as_str().unwrap(), "{nombre}");
+                assert_eq!(r["error"], p["red"].as_str().unwrap(), "{nombre}");
+            }
+        }
+    }
+
+    #[test]
+    fn el_papel_sigue_al_color_de_partida() {
+        for (partida, esperado) in [
+            ("#c9a227", "pergamino"), // amarillo
+            ("#d33a2c", "pergamino"), // rojo
+            ("#3a6326", "hueso"),     // verde
+            ("#808080", "hueso"),     // gris
+            ("#7a7468", "hueso"),     // casi gris
+            ("#1f8a8a", "marfil"),    // verde azulado
+            ("#2a5cb8", "marfil"),    // azul acero
+            ("#5a3fd0", "papel"),     // violeta
+            ("#b0368a", "papel"),     // magenta
+        ] {
+            assert_eq!(papel_para(partida).nombre, esperado, "{partida}");
+        }
+    }
+
+    #[test]
+    fn los_papeles_son_una_escalera_del_mas_claro_al_mas_oscuro() {
+        for p in &PAPELES {
+            let l: Vec<f64> = p.fondos.iter().map(|f| luminancia(f)).collect();
+            assert!(l.windows(2).all(|w| w[0] >= w[1]), "{}", p.nombre);
+            // La tinta de matugen (tono 10) tiene que leerse sobre el fondo más oscuro.
+            assert!(contraste("#1f1b13", p.fondos[5]) >= 7.0, "{}", p.nombre);
+        }
+    }
+
+    #[test]
+    fn matugen_claro_recibe_el_papel_y_el_oscuro_no() {
+        let rol = |c: &str| json!({ "default": { "color": c }, "light": { "color": c }, "dark": { "color": "#111111" } });
+        let volcado = |fondo: &str| {
+            let mut c: serde_json::Map<String, Value> = TERM_MATUGEN.iter().map(|r| (r.to_string(), rol("#222222"))).collect();
+            for r in ["background", "surface", "surface_container", "outline_variant"] {
+                c.insert(r.to_owned(), rol(fondo));
+            }
+            c.insert("source_color".into(), rol("#c9a227"));
+            json!({ "colors": c })
+        };
+        let claro = json_matugen(volcado("#ffffff")).unwrap();
+        assert_eq!(claro["colors"]["surface"]["default"]["color"], "#efe4c2");
+        assert_eq!(claro["colors"]["surface"]["light"]["color"], "#efe4c2");
+        assert_eq!(claro["colors"]["surface"]["dark"]["color"], "#111111");
+        assert_eq!(claro["colors"]["surface_container"]["default"]["color"], "#e6d9b3");
+        assert_eq!(claro["colors"]["outline_variant"]["default"]["color"], "#c9b98a");
+        let oscuro = json_matugen(volcado("#101010")).unwrap();
+        assert_eq!(oscuro["colors"]["surface"]["default"]["color"], "#101010");
     }
 }
