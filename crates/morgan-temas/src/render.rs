@@ -101,19 +101,35 @@ pub fn renderizar(r: &Rutas, plantillas: &BTreeMap<String, PathBuf>, datos: &Val
         .map(drop)
 }
 
+/// Los tres ajustes de `[matugen]`: tipo, modo y contraste. `config.toml` los guarda como `type`,
+/// `mode` y `contrast` (el vocabulario en inglés de 0.1.2); el motor leía los nombres en
+/// castellano y no veía ninguno, así que Matugen siempre salía oscuro y tonal. Los nombres viejos
+/// se siguen leyendo.
 fn ajustes_matugen(r: &Rutas) -> [String; 3] {
     let config: toml::Table = std::fs::read_to_string(r.config.join("morgan/config.toml"))
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or_default();
-    let m = config.get("matugen").and_then(toml::Value::as_table);
-    let leer = |k: &str, def: &str| match m.and_then(|m| m.get(k)) {
-        Some(toml::Value::String(s)) => s.clone(),
-        Some(toml::Value::Integer(i)) => i.to_string(),
-        Some(toml::Value::Float(f)) => f.to_string(),
-        _ => def.to_owned(),
+    leer_ajustes(config.get("matugen").and_then(toml::Value::as_table))
+}
+
+fn leer_ajustes(m: Option<&toml::Table>) -> [String; 3] {
+    let leer = |claves: [&str; 2], def: &str| {
+        claves
+            .iter()
+            .find_map(|k| match m.and_then(|m| m.get(*k)) {
+                Some(toml::Value::String(s)) => Some(s.clone()),
+                Some(toml::Value::Integer(i)) => Some(i.to_string()),
+                Some(toml::Value::Float(f)) => Some(f.to_string()),
+                _ => None,
+            })
+            .unwrap_or_else(|| def.to_owned())
     };
-    [leer("tipo", "scheme-tonal-spot"), leer("modo", "dark"), leer("contraste", "0")]
+    [
+        leer(["type", "tipo"], "scheme-tonal-spot"),
+        leer(["mode", "modo"], "dark"),
+        leer(["contrast", "contraste"], "0"),
+    ]
 }
 
 /// `dark` o `light`, lo que se le pide a matugen.
@@ -181,5 +197,16 @@ mod tests {
         assert!(t["config"]["custom_colors"]["quota_ok"]["blend"].as_bool().unwrap());
         assert_eq!(t["templates"]["kitty-conf"]["output_path"].as_str(), Some("/s/kitty.conf"));
         assert_eq!(t["templates"]["con--comillas--css"]["input_path"].as_str(), Some("/p/x"));
+    }
+
+    #[test]
+    fn los_ajustes_de_matugen_se_leen_con_los_nombres_de_config_toml() {
+        let t = |s: &str| s.parse::<toml::Table>().unwrap();
+        let en = t("type = \"scheme-content\"\nmode = \"light\"\ncontrast = 0.5");
+        assert_eq!(leer_ajustes(Some(&en)), ["scheme-content", "light", "0.5"]);
+        // Los nombres de antes de 0.1.2 siguen valiendo, y sin nada, los de matugen.
+        let es = t("tipo = \"scheme-vibrant\"\nmodo = \"light\"\ncontraste = 1");
+        assert_eq!(leer_ajustes(Some(&es)), ["scheme-vibrant", "light", "1"]);
+        assert_eq!(leer_ajustes(None), ["scheme-tonal-spot", "dark", "0"]);
     }
 }

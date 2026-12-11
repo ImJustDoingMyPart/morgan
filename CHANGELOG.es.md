@@ -4,6 +4,8 @@
 
 ## Sin publicar
 
+Corregido: Matugen ignoraba el Tipo, el Modo y el Contraste elegidos en Apariencia, así que siempre salía oscuro y tonal. Ahora lee `type`, `mode` y `contrast` de `config.toml`, y Matugen en modo claro funciona.
+
 Temas claros. Ocho paletas claras oficiales se suman a los presets: Flexoki Light, Gruvbox Material Light, Everforest Light, Solarized Light, Kanagawa Lotus, Rosé Pine Dawn, Catppuccin Latte y Tokyo Night Day, más un morgan claro. Sus colores son los de sus autores, oscurecidos solo donde no llegaban a la legibilidad de los temas oscuros (texto 7:1, texto secundario 5:1, acentos 5,5:1 contra el fondo). Con un tema claro, las superficies además son menos translúcidas, así que el papel ya no se vuelve gris sobre un fondo de pantalla oscuro.
 
 Con Matugen en modo claro, el blanco del tema deja de ser el blanco liso de Material. morgan elige uno de cuatro papeles (marfil, papel, pergamino, hueso) según el matiz del color de partida del fondo de pantalla; los acentos y el texto siguen siendo de Matugen.
