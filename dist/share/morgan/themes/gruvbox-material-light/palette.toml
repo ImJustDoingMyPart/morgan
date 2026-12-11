@@ -5,6 +5,8 @@
 # más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
 # letra sobre un acento.
 
+par = "gruvbox-material"
+
 bg0 = "#f9f5d7"  # bg0 de la variante hard
 bg1 = "#fbf1c7"  # bg0
 bg  = "#fbf1c7"  # bg0

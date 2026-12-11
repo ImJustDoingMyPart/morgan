@@ -1,0 +1,30 @@
+# morgan claro: el papel crema con tinta azul, el par del tema oscuro de morgan. Los acentos son los mismos azul y
+# orquídea; el papel es el que matugen elige para un fondo azul violáceo o magenta (`PAPELES` de paleta.rs).
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+par = "morgan"
+
+bg0 = "#fcf8ec"
+bg1 = "#f7f1e0"
+bg  = "#f3ecd9"
+bg2 = "#ebe3cd"
+bg3 = "#e1d8bf"
+bg4 = "#d0c5a8"
+
+text   = "#2b2923"
+text2  = ["#2b2923", "#857b66", 0.7]
+muted  = "#857b66"
+
+primary   = "#2a5cb8"
+secondary = "#436a89"
+tertiary  = "#8a3fb5"
+red       = "#b2342d"
+yellow    = "#8a6410"
+green     = "#37743a"
+
+terminal = [
+  "#2b2923", "#b2342d", "#37743a", "#8a6410", "#2a5cb8", "#8a3fb5", "#1f7a80", "#d0c5a8",
+  "#615a4b", "#c15b53", "#5e8e5e", "#a1823c", "#547bc2", "#a164c0", "#4b9396", "#e1d8bf",
+]

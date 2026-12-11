@@ -108,7 +108,19 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
         return Err(trf!("a palette.toml le faltan: {}", faltan.join(", ")));
     }
     let c = |k: &str| resolver(&p, &p[k], &[]);
-    let (f0, f, tx) = (c("bg0")?, c("bg")?, c("text")?);
+    let (f0, f) = (c("bg0")?, c("bg")?);
+    let clara = luminancia(&f) >= 0.18;
+    let contenedor = c("bg2")?;
+    // Solo un tema claro se corrige; los oscuros quedan con los valores de su autor.
+    let piso = |col: String, minimo: f64| {
+        if clara { oscurecer(&col, &[&f, &contenedor], minimo) } else { col }
+    };
+    let tx = piso(c("text")?, PISO_TEXTO);
+    let texto2 = piso(c("text2")?, PISO_TEXTO_SECUNDARIO);
+    let apagado = piso(c("muted")?, PISO_APAGADO);
+    let borde = if clara { oscurecer(&c("bg4")?, &[&f], PISO_BORDE) } else { c("bg4")? };
+    let (bg3, bg4) = (c("bg3")?, c("bg4")?);
+    let (tenue, brillante) = if clara { (bg3.as_str(), f0.as_str()) } else { (f0.as_str(), bg4.as_str()) };
     let primario = c("primary")?;
     let mut r: BTreeMap<String, String> = BTreeMap::new();
     let mut poner = |k: &str, v: &str| r.insert(k.to_owned(), v.to_owned());
@@ -116,18 +128,18 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
         ("background", f.as_str()),
         ("surface", &f),
         ("surface_container_lowest", &f0),
-        ("surface_dim", &f0),
+        ("surface_dim", tenue),
         ("surface_container_low", &c("bg1")?),
         ("surface_container", &c("bg2")?),
         ("surface_container_high", &c("bg3")?),
         ("surface_variant", &c("bg3")?),
         ("surface_container_highest", &c("bg4")?),
-        ("surface_bright", &c("bg4")?),
+        ("surface_bright", brillante),
         ("on_background", &tx),
         ("on_surface", &tx),
-        ("on_surface_variant", &c("text2")?),
-        ("outline", &c("muted")?),
-        ("outline_variant", &c("bg4")?),
+        ("on_surface_variant", &texto2),
+        ("outline", &apagado),
+        ("outline_variant", &borde),
         ("inverse_surface", &tx),
         ("inverse_on_surface", &f),
         ("inverse_primary", &mezcla(&primario, &f, 0.5)),
@@ -135,23 +147,21 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
         ("scrim", "#000000"),
         ("surface_tint", &primario),
         ("source_color", &primario),
-        ("quota_ok", &c("green")?),
-        ("quota_warn", &c("yellow")?),
-        ("quota_crit", &c("red")?),
+        ("quota_ok", &piso(c("green")?, PISO_APAGADO)),
+        ("quota_warn", &piso(c("yellow")?, PISO_APAGADO)),
+        ("quota_crit", &piso(c("red")?, PISO_APAGADO)),
     ] {
         poner(k, v);
     }
     // La misma regla para los cuatro acentos, con los tonos de M3 como guía: el contenedor
     // es el acento hundido en el fondo; "fixed", el acento aclarado hacia el texto.
-    let clara = luminancia(&f) >= 0.18;
-    let contenedor = c("bg2")?;
     for (rol, col) in [
         ("primary", primario.clone()),
         ("secondary", c("secondary")?),
         ("tertiary", c("tertiary")?),
         ("error", c("red")?),
     ] {
-        let col = if clara { legible(&col, &[&f, &contenedor]) } else { col };
+        let col = piso(col, PISO_ACENTO);
         poner(rol, &col);
         poner(&format!("on_{rol}"), &f0);
         poner(&format!("{rol}_container"), &mezcla(&col, &f, 0.35));
@@ -196,19 +206,25 @@ fn contraste(a: &str, b: &str) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-/// Lo mínimo para leer texto cómodo (WCAG AA).
-const CONTRASTE_TEXTO: f64 = 4.5;
+/// Lo que un tema claro tiene que darle a cada color sobre su fondo y su contenedor. Salen del
+/// piso de los temas oscuros curados (medidos el 2026-12-11: texto 7,4 a 13,4:1, texto
+/// secundario 5,1 a 9,6, acentos 5,9 a 8,6 en los principales, borde 1,4 a 2,5): los claros
+/// oficiales quedaban entre 3 y 5 en todo, y leer en ellos cansaba más.
+const PISO_TEXTO: f64 = 7.0;
+const PISO_TEXTO_SECUNDARIO: f64 = 5.0;
+const PISO_ACENTO: f64 = 5.5;
+const PISO_APAGADO: f64 = 3.0;
+const PISO_BORDE: f64 = 1.5;
 
-/// Un acento para usar como letra sobre los `fondos` de un tema claro: el mismo si ya llega a
-/// 4,5:1 contra todos, y si no, más oscuro, con el mismo matiz y la misma saturación, lo justo
-/// para llegar. Los colores oficiales de varios temas claros (Everforest, Solarized, Tokyo Night
-/// Day, Rosé Pine Dawn) quedan entre 3:1 y 4:1 sobre su fondo; el archivo de la paleta conserva
-/// el valor del autor. Mezclarlos con la tinta los dejaba todos del mismo gris.
-fn legible(col: &str, fondos: &[&str]) -> String {
+/// `col`, o su versión más oscura (mismo matiz y misma saturación, menos luminosidad) que llega
+/// a `minimo`:1 contra todos los `fondos`. Los valores del autor de cada tema claro (Everforest,
+/// Solarized, Tokyo Night Day, Rosé Pine Dawn…) quedan por debajo de los pisos de arriba; el
+/// `palette.toml` conserva el original. Mezclarlos con la tinta los dejaba todos del mismo gris.
+fn oscurecer(col: &str, fondos: &[&str], minimo: f64) -> String {
     let (h, s, l) = a_hsl(col);
     std::iter::once(col.to_owned())
         .chain((1..=100).map(|k| de_hsl(h, s, l * (1.0 - f64::from(k) / 100.0))))
-        .find(|m| fondos.iter().all(|f| contraste(m, f) >= CONTRASTE_TEXTO))
+        .find(|m| fondos.iter().all(|f| contraste(m, f) >= minimo))
         .unwrap_or_else(|| "#000000".to_owned())
 }
 
@@ -447,31 +463,51 @@ terminal = [
 
     #[test]
     fn oscurecer_conserva_el_matiz() {
-        let c = legible("#268bd2", &["#eee8d5"]);
+        let c = oscurecer("#268bd2", &["#eee8d5"], 4.5);
         assert_ne!(c, "#268bd2");
         let (antes, despues) = (a_hsl("#268bd2"), a_hsl(&c));
         assert!((antes.0 - despues.0).abs() < 4.0, "{c}");
-        assert_eq!(legible("#1f1f1f", &["#fdf6e3"]), "#1f1f1f");
+        assert_eq!(oscurecer("#1f1f1f", &["#fdf6e3"], 4.5), "#1f1f1f");
         // Ida y vuelta por HSL sin pérdida visible.
         assert_eq!(de_hsl(a_hsl("#907aa9").0, a_hsl("#907aa9").1, a_hsl("#907aa9").2), "#907aa9");
     }
 
     #[test]
-    fn los_acentos_de_un_tema_claro_se_leen_como_letra() {
+    fn un_tema_claro_se_lee_como_uno_oscuro() {
         let mut claros = 0;
         for (nombre, _, r) in curados() {
             if es_oscura(&r) {
                 continue;
             }
             claros += 1;
-            for rol in ["primary", "secondary", "tertiary", "error"] {
-                for fondo in ["surface", "surface_container"] {
+            for fondo in ["surface", "surface_container"] {
+                let mut piso = vec![("on_surface", PISO_TEXTO), ("on_surface_variant", PISO_TEXTO_SECUNDARIO)];
+                piso.extend(["primary", "secondary", "tertiary", "error"].map(|a| (a, PISO_ACENTO)));
+                piso.push(("outline", PISO_APAGADO));
+                for (rol, minimo) in piso {
                     let c = contraste(&r[rol], &r[fondo]);
-                    assert!(c >= CONTRASTE_TEXTO, "{nombre}: {rol} sobre {fondo} da {c:.2}");
+                    assert!(c >= minimo, "{nombre}: {rol} sobre {fondo} da {c:.2}, pide {minimo}");
                 }
             }
+            let borde = contraste(&r["outline_variant"], &r["surface"]);
+            assert!(borde >= PISO_BORDE, "{nombre}: el borde da {borde:.2}");
         }
-        assert!(claros >= 8, "faltan temas claros: {claros}");
+        assert!(claros >= 9, "faltan temas claros: {claros}");
+    }
+
+    #[test]
+    fn los_pares_son_de_ida_y_vuelta_y_de_modo_opuesto() {
+        let todos = curados();
+        let modo = |n: &str| todos.iter().find(|t| t.0 == n).map(|t| es_oscura(&t.2));
+        let mut pares = 0;
+        for (nombre, p, r) in &todos {
+            let Some(par) = p.get("par").and_then(toml::Value::as_str) else { continue };
+            pares += 1;
+            assert_eq!(modo(par), Some(!es_oscura(r)), "{nombre} y {par} tienen que ser de modos opuestos");
+            let vuelta = todos.iter().find(|t| t.0 == par).and_then(|t| t.1.get("par")?.as_str());
+            assert_eq!(vuelta, Some(nombre.as_str()), "{par} no vuelve a {nombre}");
+        }
+        assert!(pares >= 14, "{pares}");
     }
 
     #[test]

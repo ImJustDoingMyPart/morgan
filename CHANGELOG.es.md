@@ -4,6 +4,12 @@
 
 ## Sin publicar
 
+Temas claros. Ocho paletas claras oficiales se suman a los presets: Flexoki Light, Gruvbox Material Light, Everforest Light, Solarized Light, Kanagawa Lotus, Rosé Pine Dawn, Catppuccin Latte y Tokyo Night Day, más un morgan claro. Sus colores son los de sus autores, oscurecidos solo donde no llegaban a la legibilidad de los temas oscuros (texto 7:1, texto secundario 5:1, acentos 5,5:1 contra el fondo). Con un tema claro, las superficies además son menos translúcidas, así que el papel ya no se vuelve gris sobre un fondo de pantalla oscuro.
+
+Con Matugen en modo claro, el blanco del tema deja de ser el blanco liso de Material. morgan elige uno de cuatro papeles (marfil, papel, pergamino, hueso) según el matiz del color de partida del fondo de pantalla; los acentos y el texto siguen siendo de Matugen.
+
+Apariencia › Tema y colores empieza con una fila Modo, oscuro o claro. La galería de presets muestra solo los temas del modo vigente (Matugen siempre está), y cambiar de modo pasa al tema par del otro modo, o a Matugen si el actual no tiene. La fila Variante de la sección de Matugen ya no está: su trabajo lo hace la fila Modo.
+
 Las notificaciones críticas que llegan sin ícono muestran un triángulo de advertencia.
 
 Las miniaturas de fondos borrados, movidos o renombrados salen de la caché al abrir el selector de fondos.

@@ -56,7 +56,9 @@ impl Tema {
 
     /// Los colores cargados (`@define-color`), la opacidad de las tarjetas y el borde.
     pub fn actual(&self) -> (String, f64, Borde) {
-        self.inner.cargado.borrow().clone()
+        let (colores, opacidad, borde) = self.inner.cargado.borrow().clone();
+        let opacidad = opacidad_efectiva(&colores, opacidad);
+        (colores, opacidad, borde)
     }
 
     /// `f` corre con cada cambio de colores, de opacidad o de borde.
@@ -136,11 +138,24 @@ impl Inner {
         let (opacidad, borde) = {
             let mut c = self.cargado.borrow_mut();
             c.0 = colores.to_owned();
-            (c.1, c.2)
+            (opacidad_efectiva(colores, c.1), c.2)
         };
         for f in self.oyentes.borrow().iter() {
             f(colores, opacidad, borde);
         }
+    }
+}
+
+/// La opacidad de las superficies que se dibuja. Un tema claro sobre un fondo oscuro (un
+/// wallpaper, una ventana detrás) se apaga con la misma translucencia que a uno oscuro le
+/// sienta bien: el papel se vuelve gris y las letras pierden contraste. En uno claro el velo
+/// que el usuario eligió se reduce a un tercio (0,85 pasa a 0,95).
+fn opacidad_efectiva(colores: &str, opacidad: f64) -> f64 {
+    use morgan_motor::color::{Paleta, luminancia};
+    if luminancia(&Paleta::desde_css(colores).surface) >= 0.18 {
+        1.0 - (1.0 - opacidad) / 3.0
+    } else {
+        opacidad
     }
 }
 
@@ -168,4 +183,20 @@ fn recarga(event: FileMonitorEvent) -> bool {
             | FileMonitorEvent::PreUnmount
             | FileMonitorEvent::Unmounted
     )
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::opacidad_efectiva;
+
+    #[test]
+    fn un_tema_claro_se_vela_menos_que_uno_oscuro() {
+        let claro = "@define-color surface #fdf6e3;";
+        let oscuro = "@define-color surface #17130b;";
+        assert_eq!(opacidad_efectiva(oscuro, 0.85), 0.85);
+        assert!((opacidad_efectiva(claro, 0.85) - 0.95).abs() < 1e-9);
+        // Sin velo, sin cambio; con la mitad, a cinco sextos.
+        assert_eq!(opacidad_efectiva(claro, 1.0), 1.0);
+        assert!((opacidad_efectiva(claro, 0.5) - 5.0 / 6.0).abs() < 1e-9);
+    }
 }

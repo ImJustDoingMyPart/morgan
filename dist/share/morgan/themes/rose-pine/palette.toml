@@ -4,6 +4,8 @@
 #
 # base es el fondo más oscuro de Rosé Pine: los dos primeros escalones son el mismo.
 
+par = "rose-pine-dawn"
+
 bg0 = "#191724"  # base
 bg1 = "#191724"  # base
 bg  = "#191724"  # base

@@ -929,6 +929,19 @@ impl Menu {
         self.ejecutar(lugar, &Que::Config(arbol::Cambio::Teclas(v)));
     }
 
+    /// El modo de color de todo el shell: se guarda (Matugen lo lee al generarse) y el tema pasa
+    /// a su par del otro modo.
+    async fn cambiar_modo(&self, oscuro: bool) -> Result<(), String> {
+        let modo = if oscuro { "dark" } else { "light" };
+        self.cambiar_config(&arbol::Cambio::MatugenModo(modo.into()))?;
+        let r = morgan_temas::Rutas::del_entorno();
+        let temas = morgan_temas::temas(&r);
+        match morgan_temas::tema_para_modo(&temas, &morgan_temas::activo(&r), oscuro) {
+            Some(destino) => comando::salida(&["morganctl", "theme", "apply", &destino]).await.map(drop),
+            None => Ok(()),
+        }
+    }
+
     /// El `Err` va al journal, y la fila lo avisa.
     async fn aplicar(&self, que: Que) -> Result<(), String> {
         match que {
@@ -936,6 +949,7 @@ impl Menu {
                 let a: Vec<&str> = args.iter().map(String::as_str).collect();
                 comando::salida(&a).await.map(drop)
             }
+            Que::Modo(oscuro) => self.cambiar_modo(oscuro).await,
             Que::Config(c) => {
                 self.cambiar_config(&c)?;
                 match c {

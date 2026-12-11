@@ -2,6 +2,8 @@
 # para la terminal, kovidgoyal/kitty-themes (everforest_dark_medium.conf).
 # Vocabulario y reglas: crates/morgan-temas/src/paleta.rs.
 
+par = "everforest-light"
+
 bg0 = "#1e2326"  # bg_dim de la variante hard
 bg1 = "#232a2e"  # bg_dim
 bg  = "#2d353b"  # bg0

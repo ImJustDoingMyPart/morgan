@@ -72,7 +72,7 @@ pub async fn apariencia(
     let o = &l.opciones;
 
     let rutas = morgan_temas::Rutas::del_entorno();
-    let temas = morgan_temas::catalogo(&rutas);
+    let temas = morgan_temas::temas(&rutas);
     let tema_activo = morgan_temas::activo(&rutas);
 
     let carpeta = fondos.raiz();

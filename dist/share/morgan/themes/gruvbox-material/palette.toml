@@ -6,6 +6,8 @@
 # La terminal es la que ya tenía el tema (portada de su alacritty.toml), no la de
 # kitty-themes, que difiere en color0 (#665c54) y color3 (#e78a4e, el naranja).
 
+par = "gruvbox-material-light"
+
 bg0 = "#1b1b1b"  # bg_dim
 bg1 = "#1d2021"  # bg0 de la variante hard
 bg  = "#282828"  # bg0

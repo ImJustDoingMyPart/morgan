@@ -4,6 +4,8 @@
 # más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
 # letra sobre un acento.
 
+par = "everforest"
+
 bg0 = "#fffbef"  # bg0 de la variante hard
 bg1 = "#fdf6e3"  # bg0
 bg  = "#fdf6e3"  # bg0

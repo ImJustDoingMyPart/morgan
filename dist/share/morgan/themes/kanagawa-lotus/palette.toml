@@ -3,6 +3,8 @@
 # más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
 # letra sobre un acento.
 
+par = "kanagawa"
+
 bg0 = "#f2ecbc"  # lotusWhite3
 bg1 = "#f2ecbc"  # lotusWhite3
 bg  = "#f2ecbc"  # lotusWhite3

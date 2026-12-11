@@ -138,6 +138,69 @@ pub fn catalogo(r: &Rutas) -> Vec<String> {
     v.into_iter().collect()
 }
 
+/// El `palette.toml` de un tema curado, de la primera carpeta de temas que lo tenga.
+fn texto_paleta(r: &Rutas, tema: &str) -> Result<String, String> {
+    let paleta = r
+        .fuentes("themes")
+        .into_iter()
+        .map(|d| d.join(tema).join("palette.toml"))
+        .find(|p| p.is_file())
+        .ok_or_else(|| trf!("no existe el tema '{}'", tema))?;
+    std::fs::read_to_string(&paleta).map_err(|e| format!("{}: {e}", paleta.display()))
+}
+
+/// Lo que el selector de temas necesita saber de cada uno.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tema {
+    pub nombre: String,
+    /// Un tema curado es oscuro o claro por la luminancia de su fondo. Matugen sigue al modo
+    /// que se le pide: ahí el campo vale lo que diga la configuración.
+    pub oscuro: bool,
+    /// El tema del otro modo que lo acompaña (`par` en su `palette.toml`): Everforest oscuro y
+    /// Everforest claro, por ejemplo.
+    pub par: Option<String>,
+}
+
+/// El catálogo con el modo y el par de cada tema; los que no se pueden leer quedan afuera.
+pub fn temas(r: &Rutas) -> Vec<Tema> {
+    catalogo(r)
+        .into_iter()
+        .filter_map(|nombre| {
+            if nombre == MATUGEN {
+                let oscuro = render::modo_matugen(r) != "light";
+                return Some(Tema { nombre, oscuro, par: None });
+            }
+            let texto = texto_paleta(r, &nombre).ok()?;
+            let oscuro = paleta::es_oscura(&paleta::roles_curado(&texto).ok()?);
+            let par = texto
+                .parse::<toml::Table>()
+                .ok()?
+                .get("par")
+                .and_then(toml::Value::as_str)
+                .map(str::to_owned);
+            Some(Tema { nombre, oscuro, par })
+        })
+        .collect()
+}
+
+/// A qué tema pasar cuando se elige un modo. Matugen sigue siendo Matugen (se regenera en el
+/// modo nuevo); un curado pasa a su par; sin par, a Matugen si hay, y si no, al primero del
+/// modo pedido. `None` si ya está en ese modo o no hay a dónde ir.
+pub fn tema_para_modo(temas: &[Tema], activo: &str, oscuro: bool) -> Option<String> {
+    let actual = temas.iter().find(|t| t.nombre == activo);
+    match actual {
+        Some(t) if t.nombre == MATUGEN => return Some(MATUGEN.to_owned()),
+        Some(t) if t.oscuro == oscuro => return None,
+        _ => {}
+    }
+    let par = actual
+        .and_then(|t| t.par.as_deref())
+        .and_then(|p| temas.iter().find(|t| t.nombre == p && t.oscuro == oscuro));
+    par.or_else(|| temas.iter().find(|t| t.nombre == MATUGEN))
+        .or_else(|| temas.iter().find(|t| t.oscuro == oscuro))
+        .map(|t| t.nombre.clone())
+}
+
 pub fn activo(r: &Rutas) -> String {
     std::fs::read_to_string(r.archivo_activo())
         .map(|s| s.trim().to_owned())
@@ -154,13 +217,7 @@ pub fn aplicar(r: &Rutas, tema: &str, imagen: Option<&Path>) -> Result<Informe, 
     let (datos, oscuro) = if tema == MATUGEN {
         (render::datos_matugen(r, imagen)?, render::modo_matugen(r) != "light")
     } else {
-        let paleta = r
-            .fuentes("themes")
-            .into_iter()
-            .map(|d| d.join(tema).join("palette.toml"))
-            .find(|p| p.is_file())
-            .ok_or_else(|| trf!("no existe el tema '{}'", tema))?;
-        let texto = std::fs::read_to_string(&paleta).map_err(|e| format!("{}: {e}", paleta.display()))?;
+        let texto = texto_paleta(r, tema)?;
         let roles = paleta::roles_curado(&texto).map_err(|e| format!("{tema}: {e}"))?; // no-tr
         (paleta::json_curado(&roles), paleta::es_oscura(&roles))
     };
@@ -275,5 +332,29 @@ mod tests {
         for r in pedidos {
             assert!(css.contains(&format!("@define-color {r} #")), "falta {r}");
         }
+    }
+    #[test]
+    fn el_modo_lleva_al_par_o_a_matugen() {
+        let t = |n: &str, oscuro, par: Option<&str>| Tema { nombre: n.into(), oscuro, par: par.map(Into::into) };
+        let temas = [
+            t("everforest", true, Some("everforest-light")),
+            t("everforest-light", false, Some("everforest")),
+            t("nord", true, None),
+            t("solarized-light", false, None),
+            t(MATUGEN, true, None),
+        ];
+        let a = |activo, oscuro| tema_para_modo(&temas, activo, oscuro);
+        assert_eq!(a("everforest", false).as_deref(), Some("everforest-light"));
+        assert_eq!(a("everforest-light", true).as_deref(), Some("everforest"));
+        // Sin par: Matugen, que se genera en el modo pedido.
+        assert_eq!(a("nord", false).as_deref(), Some(MATUGEN));
+        assert_eq!(a("solarized-light", true).as_deref(), Some(MATUGEN));
+        // Matugen se queda en Matugen, y un curado ya en ese modo no se toca.
+        assert_eq!(a(MATUGEN, false).as_deref(), Some(MATUGEN));
+        assert_eq!(a("nord", true), None);
+        // Sin Matugen instalado, el primero del modo.
+        assert_eq!(tema_para_modo(&temas[..4], "nord", false).as_deref(), Some("everforest-light"));
+        // Sin tema activo, a Matugen.
+        assert_eq!(a("", false).as_deref(), Some(MATUGEN));
     }
 }

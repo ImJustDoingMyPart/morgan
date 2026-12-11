@@ -1,6 +1,8 @@
 # Catppuccin Mocha. Fuente: catppuccin/palette (palette.json, "mocha") y, para la terminal,
 # kovidgoyal/kitty-themes (Catppuccin-Mocha.conf). Vocabulario y reglas: crates/morgan-temas/src/paleta.rs.
 
+par = "catppuccin-latte"
+
 bg0 = "#11111b"  # crust
 bg1 = "#181825"  # mantle
 bg  = "#1e1e2e"  # base

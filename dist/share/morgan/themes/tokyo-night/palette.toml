@@ -2,6 +2,8 @@
 # y night.lua, que pisa los fondos) y, para la terminal, kovidgoyal/kitty-themes
 # (tokyo_night_night.conf). Vocabulario y reglas: crates/morgan-temas/src/paleta.rs.
 
+par = "tokyo-night-day"
+
 bg0 = "#0c0e14"  # bg_dark1
 bg1 = "#16161e"  # bg_dark
 bg  = "#1a1b26"  # bg

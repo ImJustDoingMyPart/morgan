@@ -134,6 +134,8 @@ impl Categoria {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Que {
     Aplicar(Vec<String>),
+    /// El modo de color de todo el shell (`true`, oscuro): pasa al tema par del otro modo.
+    Modo(bool),
     Fondos,
     Ubicacion,
     Calendario,
@@ -773,7 +775,7 @@ pub type MuestrasCursor = std::collections::HashMap<String, Arc<[Muestra]>>;
 
 #[derive(Debug, Default)]
 pub struct Lecturas {
-    pub temas: Vec<String>,
+    pub temas: Vec<morgan_temas::Tema>,
     pub tema_activo: String,
     pub carpeta: std::path::PathBuf,
     pub carpeta_vista: String,
@@ -793,12 +795,26 @@ fn aplicar(args: &[&str]) -> Que {
     Que::Aplicar(args.iter().map(|a| (*a).to_owned()).collect())
 }
 
+/// El modo de lo que se ve: el del tema curado activo, o el de la configuración si el activo es
+/// Matugen (que se genera en el modo que se le pide) o no se conoce.
+fn modo_vigente(l: &Lecturas, c: &Config) -> bool {
+    match l.temas.iter().find(|t| t.nombre == l.tema_activo) {
+        Some(t) if t.nombre != morgan_temas::MATUGEN => t.oscuro,
+        _ => c.matugen.modo != "light",
+    }
+}
+
 /// El desenfoque lo lee el compositor (`lectura::desenfoque`).
 pub fn apariencia(l: &Lecturas, c: &Config, desenfoque: Vec<Fila>) -> Vec<Seccion> {
+    let oscuro = modo_vigente(l, c);
+    // Los curados son de un solo modo; Matugen sirve en los dos, porque se genera en el modo
+    // elegido.
     let temas = l
         .temas
         .iter()
-        .map(|n| {
+        .filter(|t| t.nombre == morgan_temas::MATUGEN || t.oscuro == oscuro)
+        .map(|t| {
+            let n = &t.nombre;
             let sub = if n == "matugen" {
                 tr!("generado del fondo")
             } else {
@@ -812,6 +828,19 @@ pub fn apariencia(l: &Lecturas, c: &Config, desenfoque: Vec<Fila>) -> Vec<Seccio
             .activa(*n == l.tema_activo)
         })
         .collect();
+    let modo = ajuste(
+        tr!("Modo"),
+        &trf!(
+            "{} · pasa al tema par del otro modo, o a Matugen si el actual no tiene",
+            if oscuro { tr!("oscuro") } else { tr!("claro") }
+        ),
+        Control::Lista(
+            [(true, tr!("Oscuro")), (false, tr!("Claro"))]
+                .into_iter()
+                .map(|(v, t)| opcion(t, "", Que::Modo(v)).activa(v == oscuro))
+                .collect(),
+        ),
+    );
 
     let duracion = DURACIONES
         .iter()
@@ -939,7 +968,7 @@ pub fn apariencia(l: &Lecturas, c: &Config, desenfoque: Vec<Fila>) -> Vec<Seccio
     armar(
         Categoria::Apariencia,
         vec![
-            std::iter::once(galeria(temas)).chain(matugen(c)).collect(),
+            std::iter::once(modo).chain([galeria(temas)]).chain(matugen(c)).collect(),
             fondos,
             vec![
                 fuentes(
@@ -1634,11 +1663,6 @@ fn matugen(c: &Config) -> Vec<Fila> {
             otro => otro,
         }
     }
-    let modo = if m.modo == "light" {
-        tr!("clara")
-    } else {
-        tr!("oscura")
-    };
     let contraste = |v: f64| match v {
         v if v < -0.25 => tr!("bajo"),
         v if v > 0.75 => tr!("máximo"),
@@ -1658,19 +1682,6 @@ fn matugen(c: &Config) -> Vec<Fila> {
                     .map(|t| {
                         opcion(nombre(t), "", Que::Config(Cambio::MatugenTipo((*t).into())))
                             .activa(*t == m.tipo)
-                    })
-                    .collect(),
-            ),
-        ),
-        ajuste(
-            tr!("Variante"),
-            modo,
-            Control::Lista(
-                [("dark", tr!("oscura")), ("light", tr!("clara"))]
-                    .iter()
-                    .map(|(v, t)| {
-                        opcion(t, "", Que::Config(Cambio::MatugenModo((*v).into())))
-                            .activa(*v == m.modo)
                     })
                     .collect(),
             ),
@@ -2083,17 +2094,58 @@ mod tests {
         assert_eq!(horas(22, 23), ["22:00", "22:30", "23:00"]);
     }
 
+    fn tema(nombre: &str, oscuro: bool) -> morgan_temas::Tema {
+        morgan_temas::Tema { nombre: nombre.into(), oscuro, par: None }
+    }
+
+    fn nombres_de_la_galeria(p: &[Seccion]) -> Vec<String> {
+        match &p[0].filas[1] {
+            Fila::Galeria { opciones, .. } => opciones.iter().map(|o| o.titulo.clone()).collect(),
+            otra => panic!("{otra:?}"),
+        }
+    }
+
+    #[test]
+    fn la_galeria_ofrece_los_temas_del_modo_vigente() {
+        let temas = vec![
+            tema("everforest", true),
+            tema("everforest-light", false),
+            tema("nord", true),
+            tema("solarized-light", false),
+            tema("matugen", true),
+        ];
+        let mut l = Lecturas { temas, tema_activo: "nord".into(), ..Default::default() };
+        let p = apariencia(&l, &Config::default(), vec![solo_hyprland("")]);
+        assert_eq!(activas(lista(&p, 0, 0)), ["Oscuro"]);
+        assert_eq!(nombres_de_la_galeria(&p), ["Everforest", "Nord", "Matugen"]);
+        // El modo es el del tema activo, no el de la configuración de matugen.
+        l.tema_activo = "solarized-light".into();
+        let p = apariencia(&l, &Config::default(), vec![solo_hyprland("")]);
+        assert_eq!(activas(lista(&p, 0, 0)), ["Claro"]);
+        assert_eq!(nombres_de_la_galeria(&p), ["Everforest Light", "Solarized Light", "Matugen"]);
+        // Con Matugen activo manda la configuración.
+        l.tema_activo = "matugen".into();
+        let mut c = Config::default();
+        Cambio::MatugenModo("light".into()).aplicar(&mut c);
+        let p = apariencia(&l, &c, vec![solo_hyprland("")]);
+        assert_eq!(nombres_de_la_galeria(&p), ["Everforest Light", "Solarized Light", "Matugen"]);
+        // Cada modo pide el suyo.
+        let Fila::Ajuste { control: Control::Lista(o), .. } = &p[0].filas[0] else { panic!() };
+        assert_eq!(o.iter().map(|o| o.que.clone()).collect::<Vec<_>>(), [Que::Modo(true), Que::Modo(false)]);
+    }
+
     #[test]
     fn paleta_de_matugen() {
         let mut c = Config::default();
         let p = apariencia(&Lecturas::default(), &c, vec![solo_hyprland("")]);
-        // Tema y colores: la galería y las tres de matugen.
+        // Tema y colores: el modo, la galería y la paleta y el contraste de matugen.
         assert_eq!(p[0].filas.len(), 4);
-        assert_eq!(activas(lista(&p, 0, 1)), ["Tonal · la de siempre"]);
+        assert_eq!(activas(lista(&p, 0, 0)), ["Oscuro"]);
+        assert_eq!(activas(lista(&p, 0, 2)), ["Tonal · la de siempre"]);
         Cambio::MatugenModo("light".into()).aplicar(&mut c);
         Cambio::MatugenContraste(0.5).aplicar(&mut c);
         let p = apariencia(&Lecturas::default(), &c, vec![solo_hyprland("")]);
-        assert_eq!(activas(lista(&p, 0, 2)), ["clara"]);
+        assert_eq!(activas(lista(&p, 0, 0)), ["Claro"]);
         assert_eq!(activas(lista(&p, 0, 3)), ["alto"]);
     }
 
@@ -2120,7 +2172,7 @@ mod tests {
     #[test]
     fn apariencia_marca_lo_puesto() {
         let l = Lecturas {
-            temas: vec!["gruvbox-dark-medium".into(), "matugen".into()],
+            temas: vec![tema("gruvbox-dark-medium", true), tema("matugen", true)],
             tema_activo: "matugen".into(),
             duracion: "6".into(),
             fuente_sistema: "Inter".into(),
@@ -2137,7 +2189,7 @@ mod tests {
             Fila::Galeria { opciones, .. } => opciones.clone(),
             otra => panic!("{otra:?}"),
         };
-        assert_eq!(activas(&galeria(0, 0)), ["Matugen"]);
+        assert_eq!(activas(&galeria(0, 1)), ["Matugen"]);
         assert_eq!(activas(lista(&p, 1, 2)), ["6 horas"]);
         let fuentes = galeria(2, 0);
         assert_eq!(activas(&fuentes), ["Inter"]);

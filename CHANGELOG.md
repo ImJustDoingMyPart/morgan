@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+Light themes. Eight official light palettes join the presets: Flexoki Light, Gruvbox Material Light, Everforest Light, Solarized Light, Kanagawa Lotus, Rosé Pine Dawn, Catppuccin Latte and Tokyo Night Day, plus a light morgan. Their colors are the authors', darkened only where they fell short of the reading contrast of the dark themes (text 7:1, secondary text 5:1, accents 5.5:1 against the background). Surfaces are also less translucent on a light theme, so the paper no longer turns gray over a dark wallpaper.
+
+With Matugen in light mode, the white of the theme is no longer Material's flat white. morgan picks one of four papers (ivory, paper, parchment, bone) from the hue of the wallpaper's source color; accents and text stay Matugen's.
+
+Appearance › Theme and colors starts with a Mode row, dark or light. The preset gallery shows only the themes of the current mode (Matugen is always there), and switching mode moves to the matching theme of the other mode, or to Matugen if the current one has none. The Variant row of the Matugen section is gone: its job is now the Mode row.
+
 Critical notifications that come without an icon now show a warning triangle.
 
 Thumbnails of wallpapers that were deleted, moved or renamed are removed from the cache when the wallpaper picker opens.

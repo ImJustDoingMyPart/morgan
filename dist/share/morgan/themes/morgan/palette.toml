@@ -4,6 +4,8 @@
 # Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. Los fondos, del más oscuro al
 # más claro.
 
+par = "morgan-light"
+
 bg0 = "#0f1115"
 bg1 = "#14171c"
 bg  = "#181b21"

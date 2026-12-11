@@ -1,6 +1,8 @@
 # Kanagawa (variante wave). Fuente: rebelot/kanagawa.nvim (lua/kanagawa/colors.lua) y, para
 # la terminal, kovidgoyal/kitty-themes (kanagawa.conf). Vocabulario y reglas: crates/morgan-temas/src/paleta.rs.
 
+par = "kanagawa-lotus"
+
 bg0 = "#16161d"  # sumiInk0
 bg1 = "#181820"  # sumiInk1
 bg  = "#1f1f28"  # sumiInk3
