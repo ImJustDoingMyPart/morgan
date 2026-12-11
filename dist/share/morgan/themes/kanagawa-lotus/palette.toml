@@ -1,0 +1,28 @@
+# Kanagawa Lotus. Fuente: rebelot/kanagawa.nvim (lua/kanagawa/colors.lua y extras/alacritty/kanagawa_lotus.toml).
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#f2ecbc"  # lotusWhite3
+bg1 = "#f2ecbc"  # lotusWhite3
+bg  = "#f2ecbc"  # lotusWhite3
+bg2 = "#e5ddb0"  # lotusWhite2
+bg3 = "#dcd5ac"  # lotusWhite1
+bg4 = "#d5cea3"  # lotusWhite0
+
+text  = "#545464"  # lotusInk1
+text2 = "#716e61"  # lotusGray2
+muted = "#8a8980"  # lotusGray3
+
+primary   = "#4d699b"  # lotusBlue4
+secondary = "#597b75"  # lotusAqua
+tertiary  = "#b35b79"  # lotusPink
+
+red    = "#c84053"  # lotusRed
+yellow = "#77713f"  # lotusYellow
+green  = "#6f894e"  # lotusGreen
+
+terminal = [
+  "#1f1f28", "#c84053", "#6f894e", "#77713f", "#4d699b", "#b35b79", "#597b75", "#545464",
+  "#8a8980", "#d7474b", "#6e915f", "#836f4a", "#6693bf", "#624c83", "#5e857a", "#43436c",
+]

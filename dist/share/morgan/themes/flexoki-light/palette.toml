@@ -1,0 +1,29 @@
+# Flexoki claro, de Steph Ango (kepano). Fuente: kepano/flexoki (_generators/src/palette.ts, tonos "lt") y, para
+# la terminal, kovidgoyal/kitty-themes (flexoki_light.conf). Es un papel de verdad: paper es #fffcf0.
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#fffcf0"  # paper
+bg1 = "#fffcf0"  # paper
+bg  = "#fffcf0"  # paper
+bg2 = "#f2f0e5"  # base-50
+bg3 = "#e6e4d9"  # base-100
+bg4 = "#dad8ce"  # base-150
+
+text  = "#100f0f"  # black
+text2 = "#6f6e69"  # base-600
+muted = "#b7b5ac"  # base-300
+
+primary   = "#205ea6"  # blue-600
+secondary = "#24837b"  # cyan-600
+tertiary  = "#a02f6f"  # magenta-600
+
+red    = "#af3029"  # red-600
+yellow = "#ad8301"  # yellow-600
+green  = "#66800b"  # green-600
+
+terminal = [
+  "#100f0f", "#d14d41", "#879a39", "#d0a215", "#4385be", "#ce5d97", "#3aa99f", "#fffcf0",
+  "#6f6e69", "#af3029", "#66800b", "#ad8301", "#205ea6", "#a02f6f", "#24837b", "#f2f0e5",
+]

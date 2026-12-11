@@ -1,0 +1,29 @@
+# Tokyo Night (variante day). Fuente: folke/tokyonight.nvim (extras/lua/tokyonight_day.lua) y, para la
+# terminal, kovidgoyal/kitty-themes (tokyo_night_day.conf).
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#e1e2e7"  # bg
+bg1 = "#e1e2e7"  # bg
+bg  = "#e1e2e7"  # bg
+bg2 = "#d0d5e3"  # bg_dark
+bg3 = "#c4c8da"  # bg_highlight
+bg4 = "#a8aecb"  # fg_gutter
+
+text  = "#3760bf"  # fg
+text2 = "#6172b0"  # fg_dark
+muted = "#848cb5"  # comment
+
+primary   = "#2e7de9"  # blue
+secondary = "#9854f1"  # magenta
+tertiary  = "#007197"  # cyan
+
+red    = "#c64343"  # red1
+yellow = "#8c6c3e"
+green  = "#587539"
+
+terminal = [
+  "#b4b5b9", "#f52a65", "#587539", "#8c6c3e", "#2e7de9", "#9854f1", "#007197", "#6172b0",
+  "#a1a6c5", "#ff4774", "#5c8524", "#a27629", "#358aff", "#a463ff", "#007ea8", "#3760bf",
+]

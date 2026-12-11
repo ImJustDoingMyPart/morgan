@@ -112,5 +112,13 @@ autor y su licencia, MIT en todos los que se usan).
 | nord | nordtheme/nord | MIT |
 | rose-pine | rose-pine/palette, rose-pine/kitty | MIT |
 | tokyo-night | folke/tokyonight.nvim | Apache-2.0 |
+| catppuccin-latte | catppuccin/palette, catppuccin/kitty | MIT |
+| everforest-light | sainnhe/everforest | MIT |
+| flexoki-light | kepano/flexoki | MIT |
+| gruvbox-material-light | sainnhe/gruvbox-material | MIT |
+| kanagawa-lotus | rebelot/kanagawa.nvim | MIT |
+| rose-pine-dawn | rose-pine/palette, rose-pine/kitty | MIT |
+| solarized-light | altercation/solarized | MIT |
+| tokyo-night-day | folke/tokyonight.nvim | Apache-2.0 |
 
 `morgan` es propio.

@@ -1,0 +1,30 @@
+# Solarized Light. Fuente: altercation/solarized y, para la terminal, kovidgoyal/kitty-themes
+# (Solarized_Light.conf). El texto es base01, el "contenido enfatizado" de Solarized: el cuerpo
+# (base00) queda como texto secundario.
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#fdf6e3"  # base3
+bg1 = "#fdf6e3"  # base3
+bg  = "#fdf6e3"  # base3
+bg2 = "#eee8d5"  # base2
+bg3 = ["#eee8d5", "#93a1a1", 0.7]  # entre base2 y base1
+bg4 = ["#eee8d5", "#93a1a1", 0.4]  # entre base2 y base1
+
+text  = "#586e75"  # base01
+text2 = "#657b83"  # base00
+muted = "#93a1a1"  # base1
+
+primary   = "#268bd2"  # blue
+secondary = "#2aa198"  # cyan
+tertiary  = "#6c71c4"  # violet
+
+red    = "#dc322f"
+yellow = "#b58900"
+green  = "#859900"
+
+terminal = [
+  "#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+  "#93a1a1", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3",
+]

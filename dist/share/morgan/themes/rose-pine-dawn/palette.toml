@@ -1,0 +1,29 @@
+# Rosé Pine Dawn. Fuente: rose-pine/palette (palette.json, "dawn") y, para la terminal,
+# kovidgoyal/kitty-themes (rose-pine-dawn.conf). surface es más claro que base: va de bg0.
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#fffaf3"  # surface
+bg1 = "#faf4ed"  # base
+bg  = "#faf4ed"  # base
+bg2 = "#f2e9e1"  # overlay
+bg3 = "#f2e9e1"  # overlay
+bg4 = "#dfdad9"  # highlight med
+
+text  = "#464261"  # text
+text2 = "#797593"  # subtle
+muted = "#9893a5"  # muted
+
+primary   = "#907aa9"  # iris
+secondary = "#56949f"  # foam
+tertiary  = "#d7827e"  # rose
+
+red    = "#b4637a"  # love
+yellow = "#ea9d34"  # gold
+green  = "#286983"  # pine (Rosé Pine no tiene verde: pine es el que usa su terminal)
+
+terminal = [
+  "#f2e9e1", "#b4637a", "#286983", "#ea9d34", "#56949f", "#907aa9", "#d7827e", "#575279",
+  "#9893a5", "#b4637a", "#286983", "#ea9d34", "#56949f", "#907aa9", "#d7827e", "#575279",
+]

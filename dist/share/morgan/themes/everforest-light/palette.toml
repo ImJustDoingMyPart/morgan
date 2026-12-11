@@ -1,0 +1,29 @@
+# Everforest claro (fondo medium). Fuente: sainnhe/everforest (autoload/everforest.vim) y, para la
+# terminal, kovidgoyal/kitty-themes (everforest_light_medium.conf). bg0 es el bg0 de la variante hard.
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#fffbef"  # bg0 de la variante hard
+bg1 = "#fdf6e3"  # bg0
+bg  = "#fdf6e3"  # bg0
+bg2 = "#f4f0d9"  # bg1
+bg3 = "#e6e2cc"  # bg3
+bg4 = "#e0dcc7"  # bg4
+
+text  = "#5c6a72"  # fg
+text2 = "#708089"  # statusline2
+muted = "#939f91"  # grey1
+
+primary   = "#3a94c5"  # blue
+secondary = "#35a77c"  # aqua
+tertiary  = "#df69ba"  # purple
+
+red    = "#f85552"
+yellow = "#dfa000"
+green  = "#8da101"
+
+terminal = [
+  "#708089", "#f85552", "#8da101", "#dfa000", "#3a94c5", "#df69ba", "#35a77c", "#939f91",
+  "#829181", "#e66868", "#93b259", "#dfa000", "#3a94c5", "#df69ba", "#35a77c", "#a6b0a0",
+]

@@ -1,0 +1,30 @@
+# Gruvbox Material claro (fondo medium, paleta "material"). Fuente: sainnhe/gruvbox-material
+# (autoload/gruvbox_material.vim, rama `light`). bg0 es el bg0 de la variante hard, el papel más claro.
+# La terminal sale de la misma paleta: kitty-themes no trae esta variante.
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#f9f5d7"  # bg0 de la variante hard
+bg1 = "#fbf1c7"  # bg0
+bg  = "#fbf1c7"  # bg0
+bg2 = "#f4e8be"  # bg1
+bg3 = "#eee0b7"  # bg3
+bg4 = "#e5d5ad"  # bg4
+
+text  = "#654735"  # fg0
+text2 = "#7c6f64"  # grey2
+muted = "#928374"  # grey1
+
+primary   = "#45707a"  # blue
+secondary = "#b47109"  # yellow
+tertiary  = "#945e80"  # purple
+
+red    = "#c14a4a"
+yellow = "#b47109"
+green  = "#6c782e"
+
+terminal = [
+  "#4f3829", "#c14a4a", "#6c782e", "#b47109", "#45707a", "#945e80", "#4c7a5d", "#a89984",
+  "#7c6f64", "#c14a4a", "#6c782e", "#b47109", "#45707a", "#945e80", "#4c7a5d", "#f9f5d7",
+]

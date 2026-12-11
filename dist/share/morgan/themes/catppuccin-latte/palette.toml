@@ -1,0 +1,29 @@
+# Catppuccin Latte. Fuente: catppuccin/palette (palette.json, "latte") y, para la terminal,
+# kovidgoyal/kitty-themes (Catppuccin-Latte.conf). base es el fondo más claro de Latte.
+# Vocabulario y reglas: crates/morgan-temas/src/paleta.rs. En un tema claro los fondos van del
+# más claro (bg0) al más oscuro (bg4), al revés que en los oscuros: bg0 es también el color de la
+# letra sobre un acento.
+
+bg0 = "#eff1f5"  # base
+bg1 = "#eff1f5"  # base
+bg  = "#eff1f5"  # base
+bg2 = "#e6e9ef"  # mantle
+bg3 = "#dce0e8"  # crust
+bg4 = "#ccd0da"  # surface0
+
+text  = "#4c4f69"  # text
+text2 = "#6c6f85"  # subtext0
+muted = "#9ca0b0"  # overlay0
+
+primary   = "#8839ef"  # mauve
+secondary = "#1e66f5"  # blue
+tertiary  = "#ea76cb"  # pink
+
+red    = "#d20f39"
+yellow = "#df8e1d"
+green  = "#40a02b"
+
+terminal = [
+  "#5c5f77", "#d20f39", "#40a02b", "#df8e1d", "#1e66f5", "#ea76cb", "#179299", "#acb0be",
+  "#6c6f85", "#d20f39", "#40a02b", "#df8e1d", "#1e66f5", "#ea76cb", "#179299", "#bcc0cc",
+]
