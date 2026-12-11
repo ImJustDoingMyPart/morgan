@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 
 use super::modelo;
@@ -21,6 +21,9 @@ const UNIDAD_AWWW: &str = "morgan-awww";
 /// Tope de la espera hasta revisar la rotación: el reloj de glib es monótono y no cuenta una
 /// suspensión, así que una espera larga podría pasarse de largo.
 const TOPE_ROTACION: Duration = Duration::from_secs(15 * 60);
+
+/// Lo que tarda `morganctl theme reload` con Matugen (0,2 s medidos el 2026-12-11).
+const GENERAR: Duration = Duration::from_millis(200);
 
 fn estado() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
@@ -67,7 +70,8 @@ struct Inner {
     config: RefCell<config::Fondos>,
     para_mostrar: RefCell<Option<PathBuf>>,
     mostrando: Cell<bool>,
-    para_despues: RefCell<Option<PathBuf>>,
+    /// La imagen y cuándo llega su transición a la mitad: ahí cambian los colores.
+    para_despues: RefCell<Option<(PathBuf, Instant)>>,
     despues: Cell<bool>,
     receta: Cell<Option<Receta>>,
     /// Sube con cada rearmado de la rotación: un timeout de antes se descarta.
@@ -118,8 +122,8 @@ impl Motor {
     async fn bucle_mostrar(&self) {
         let i = &self.inner;
         while let Some(img) = i.para_mostrar.take() {
-            self.mostrar(&img).await;
-            i.para_despues.replace(Some(img));
+            let dura = self.mostrar(&img).await;
+            i.para_despues.replace(Some((img, Instant::now() + dura / 2)));
             if !i.despues.replace(true) {
                 let yo = self.clone();
                 glib::MainContext::default().spawn_local(async move { yo.bucle_despues().await });
@@ -128,7 +132,8 @@ impl Motor {
         i.mostrando.set(false);
     }
 
-    async fn mostrar(&self, img: &Path) {
+    /// Devuelve cuánto dura la transición que arrancó.
+    async fn mostrar(&self, img: &Path) -> Duration {
         if !awww_listo().await {
             arrancar_awww().await;
         }
@@ -147,13 +152,15 @@ impl Motor {
         args.extend(transicion.iter().map(String::as_str));
         if let Err(e) = comando::salida(&args).await {
             eprintln!("morgan: fondos: {e}");
+            return Duration::ZERO;
         }
+        transicion::duracion(&transicion)
     }
 
     async fn bucle_despues(&self) {
         let i = &self.inner;
-        while let Some(img) = i.para_despues.take() {
-            futures_lite::future::zip(copiar_para_bloqueo(&img), tema(img.clone())).await;
+        while let Some((img, mitad)) = i.para_despues.take() {
+            futures_lite::future::zip(copiar_para_bloqueo(&img), tema(img.clone(), mitad)).await;
         }
         i.despues.set(false);
     }
@@ -303,7 +310,15 @@ async fn copiar_para_bloqueo(img: &Path) {
     }
 }
 
-async fn tema(img: PathBuf) {
+/// `awww img` vuelve enseguida (43 ms medidos el 2026-12-11) y la imagen sigue entrando. Las
+/// apps cambian de colores de golpe, así que lo hacen a mitad de la transición, cuando el fondo
+/// ya es tanto el nuevo como el viejo; morgan funde los suyos desde ahí. Generar el tema lleva
+/// unos 0,2 s, que se descuentan de la espera.
+async fn tema(img: PathBuf, mitad: Instant) {
+    let espera = mitad.saturating_duration_since(Instant::now()).saturating_sub(GENERAR);
+    if !espera.is_zero() {
+        glib::timeout_future(espera).await;
+    }
     let r = gio::spawn_blocking(move || {
         morgan_temas::wallpaper(&morgan_temas::Rutas::del_entorno(), Some(&img))
     })

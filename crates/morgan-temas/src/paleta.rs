@@ -271,6 +271,8 @@ pub fn json_matugen(mut volcado: Value) -> Result<Value, String> {
         .get_mut("colors")
         .and_then(Value::as_object_mut)
         .ok_or(tr!("el volcado de matugen no trae `colors`"))?;
+    // Primero el papel: los ANSI copian los fondos y acentos ya corregidos.
+    poner_papel(colores);
     for (i, rol) in TERM_MATUGEN.iter().enumerate() {
         let v = colores
             .get(*rol)
@@ -278,23 +280,8 @@ pub fn json_matugen(mut volcado: Value) -> Result<Value, String> {
             .ok_or_else(|| trf!("el volcado de matugen no trae `{}`", rol))?;
         colores.insert(format!("term{i}"), v);
     }
-    poner_papel(colores);
     Ok(volcado)
 }
-
-/// Un blanco de tema claro: los seis fondos de la escalera de morgan, del más claro al más
-/// oscuro (`bg0`, `bg1`, `bg`, `bg2`, `bg3`, `bg4`).
-pub struct Papel {
-    pub nombre: &'static str,
-    pub fondos: [&'static str; 6],
-}
-
-pub const PAPELES: [Papel; 4] = [
-    Papel { nombre: "marfil", fondos: ["#fdfcf8", "#f8f6ef", "#f4f1e8", "#ece8dc", "#e2ddcf", "#d1cbb9"] },
-    Papel { nombre: "papel", fondos: ["#fcf8ec", "#f7f1e0", "#f3ecd9", "#ebe3cd", "#e1d8bf", "#d0c5a8"] },
-    Papel { nombre: "pergamino", fondos: ["#faf2d8", "#f4ebcc", "#efe4c2", "#e6d9b3", "#dccea4", "#c9b98a"] },
-    Papel { nombre: "hueso", fondos: ["#f4f1e7", "#eeeadd", "#e8e4d6", "#dfdacb", "#d4cebd", "#c1baa5"] },
-];
 
 /// Matiz (0 a 360) y saturación (0 a 1) de un `#rrggbb`.
 fn matiz_y_saturacion(hex: &str) -> (f64, f64) {
@@ -314,26 +301,116 @@ fn matiz_y_saturacion(hex: &str) -> (f64, f64) {
     (h * 60.0, d / max)
 }
 
-/// El papel que acompaña al color de partida de matugen, por su matiz. Los cálidos (rojo,
-/// naranja, amarillo) van con el pergamino, el más amarillo; el azul y el violeta, con el papel
-/// crema, donde la tinta azul se lee natural; el verde azulado y el celeste, con el marfil, casi
-/// blanco, para que el color se note; el verde, con el hueso, apagado. Un fondo casi gris (saturación
-/// menor a 0,2) no pide nada llamativo: hueso.
-pub fn papel_para(color_de_partida: &str) -> &'static Papel {
-    let (matiz, saturacion) = matiz_y_saturacion(color_de_partida);
-    let nombre = match matiz {
-        _ if saturacion < 0.2 => "hueso",
-        m if (75.0..165.0).contains(&m) => "hueso",
-        m if (165.0..225.0).contains(&m) => "marfil",
-        m if (225.0..345.0).contains(&m) => "papel",
-        _ => "pergamino",
+/// La escalera de luminosidad (OKLCH) de los seis fondos de un tema claro, de `bg0` a `bg4`, y
+/// cuánto croma lleva cada uno respecto del de `bg`: los más hundidos, un poco más teñidos, como
+/// los papeles que había antes (todos de matiz 92, el crema).
+const PAPEL_L: [f64; 6] = [0.985, 0.965, 0.950, 0.923, 0.890, 0.833];
+const PAPEL_CROMA: [f64; 6] = [0.45, 0.8, 1.0, 1.15, 1.3, 1.55];
+/// El croma de `bg`: de 0,007 a 0,020 según lo saturado del color de partida (llega al tope con
+/// croma 0,12). Medido el 2026-12-11 sobre 53 wallpapers: el fondo claro cambia de uno a otro
+/// lo que cambia el oscuro de matugen (diferencia típica 6,6 contra 5,3 en CIE76); con cuatro
+/// papeles fijos, el 56 % de los pares no cambiaba nada y el resto saltaba hasta 14.
+const CROMA_MIN: f64 = 0.007;
+const CROMA_RANGO: f64 = 0.013;
+/// Un color de partida casi gris (croma menor) no tiene matiz que seguir: va el crema.
+const CROMA_GRIS: f64 = 0.03;
+const MATIZ_CREMA: f64 = 92.0;
+const CROMA_CREMA: f64 = 0.012;
+
+/// Los seis fondos de un tema de matugen claro: un papel apenas teñido con el matiz del color
+/// de partida, para que el fondo cambie con el wallpaper sin dejar de ser papel.
+pub fn papel_para(color_de_partida: &str) -> [String; 6] {
+    let (_, c, h) = a_oklch(color_de_partida);
+    let (h, base) = if c < CROMA_GRIS {
+        (MATIZ_CREMA, CROMA_CREMA)
+    } else {
+        (h, CROMA_MIN + CROMA_RANGO * (c / 0.12).min(1.0))
     };
-    PAPELES.iter().find(|p| p.nombre == nombre).expect("papel")
+    std::array::from_fn(|i| de_oklch(PAPEL_L[i], base * PAPEL_CROMA[i], h))
 }
 
-/// En un tema de matugen claro, cambia el blanco liso de Material por el papel que va con el
-/// color de partida. Solo toca la familia de fondos y el borde tenue; los acentos y el texto
-/// siguen siendo los de matugen, que contrastan de sobra con cualquiera de los cuatro.
+/// Un acento que contrasta más que esto contra el contenedor ya se lee como tinta: con
+/// `scheme-content` y un wallpaper oscuro, matugen da acentos casi negros (`#0b3f22`, `#411f03`).
+/// Es el contraste más alto de los acentos de los temas oscuros curados.
+const TECHO_ACENTO: f64 = 8.6;
+/// A dónde se lo aclara: entre el piso de los acentos (5,5) y el techo.
+const META_ACENTO: f64 = 6.5;
+
+/// `col`, o su versión más clara (mismo matiz y croma en OKLCH) que contrasta `META_ACENTO`:1
+/// con `contenedor`, si contrastaba más que `TECHO_ACENTO`.
+fn levantar_acento(col: &str, contenedor: &str) -> String {
+    if contraste(col, contenedor) <= TECHO_ACENTO {
+        return col.to_owned();
+    }
+    let (l, c, h) = a_oklch(col);
+    let (mut lo, mut hi) = (l, 1.0);
+    for _ in 0..30 {
+        let m = (lo + hi) / 2.0;
+        if contraste(&de_oklch(m, c, h), contenedor) > META_ACENTO {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    de_oklch(lo, c, h)
+}
+
+fn lineal(v: u8) -> f64 {
+    let c = f64::from(v) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// `#rrggbb` a OKLCH: luminosidad (0 a 1), croma y matiz (0 a 360).
+fn a_oklch(hex: &str) -> (f64, f64, f64) {
+    let [r, g, b] = rgb(hex).unwrap_or_default().map(lineal);
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+    let ll = 0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s;
+    let a = 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s;
+    let bb = 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s;
+    (ll, a.hypot(bb), bb.atan2(a).to_degrees().rem_euclid(360.0))
+}
+
+/// OKLCH a `#rrggbb`. Fuera de la gama sRGB se baja el croma hasta entrar: el matiz se conserva.
+fn de_oklch(l: f64, c: f64, h: f64) -> String {
+    let canales = |c: f64| {
+        let (a, b) = (c * h.to_radians().cos(), c * h.to_radians().sin());
+        let l_ = (l + 0.396_337_777_4 * a + 0.215_803_757_3 * b).powi(3);
+        let m_ = (l - 0.105_561_345_8 * a - 0.063_854_172_8 * b).powi(3);
+        let s_ = (l - 0.089_484_177_5 * a - 1.291_485_548 * b).powi(3);
+        [
+            4.076_741_662_1 * l_ - 3.307_711_591_3 * m_ + 0.230_969_929_2 * s_,
+            -1.268_438_004_6 * l_ + 2.609_757_401_1 * m_ - 0.341_319_396_5 * s_,
+            -0.004_196_086_3 * l_ - 0.703_418_614_7 * m_ + 1.707_614_701 * s_,
+        ]
+    };
+    let dentro = |v: &[f64; 3]| v.iter().all(|x| (-0.0005..=1.0005).contains(x));
+    let mut c = c;
+    let mut v = canales(c);
+    while !dentro(&v) && c > 0.0 {
+        c = (c - 0.002).max(0.0);
+        v = canales(c);
+    }
+    let byte = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        let g = if x <= 0.003_130_8 {
+            12.92 * x
+        } else {
+            1.055 * x.powf(1.0 / 2.4) - 0.055
+        };
+        (g * 255.0).round() as u8
+    };
+    format!("#{:02x}{:02x}{:02x}", byte(v[0]), byte(v[1]), byte(v[2]))
+}
+
+/// En un tema de matugen claro, cambia el blanco liso de Material por el papel teñido con el
+/// color de partida, y aclara los acentos que quedaron casi negros. La variante `dark` que
+/// matugen trae al lado no se toca: es la del esquema oscuro.
 fn poner_papel(colores: &mut serde_json::Map<String, Value>) {
     let hex = |colores: &serde_json::Map<String, Value>, rol: &str| {
         colores.get(rol)?.pointer("/default/color")?.as_str().map(str::to_owned)
@@ -343,27 +420,36 @@ fn poner_papel(colores: &mut serde_json::Map<String, Value>) {
         return;
     }
     let Some(partida) = hex(colores, "source_color") else { return };
-    let [f0, f1, f, f2, f3, f4] = papel_para(&partida).fondos;
-    for (rol, color) in [
-        ("background", f),
-        ("surface", f),
-        ("surface_dim", f3),
-        ("surface_bright", f0),
-        ("surface_container_lowest", f0),
-        ("surface_container_low", f1),
-        ("surface_container", f2),
-        ("surface_container_high", f3),
-        ("surface_container_highest", f4),
-        ("surface_variant", f3),
-        ("outline_variant", f4),
-        ("inverse_on_surface", f0),
-    ] {
-        // La variante `dark` que matugen trae al lado no se toca: es la del esquema oscuro.
+    let [f0, f1, f, f2, f3, f4] = papel_para(&partida);
+    let acentos: Vec<(&str, String)> = ["primary", "secondary", "tertiary", "surface_tint"]
+        .into_iter()
+        .filter_map(|rol| Some((rol, levantar_acento(&hex(colores, rol)?, &f2))))
+        .collect();
+    let mut poner = |rol: &str, color: &str| {
         if let Some(r) = colores.get_mut(rol).and_then(Value::as_object_mut) {
             for variante in ["default", "light"] {
                 r.insert(variante.to_owned(), json!({ "color": color }));
             }
         }
+    };
+    for (rol, color) in [
+        ("background", &f),
+        ("surface", &f),
+        ("surface_dim", &f3),
+        ("surface_bright", &f0),
+        ("surface_container_lowest", &f0),
+        ("surface_container_low", &f1),
+        ("surface_container", &f2),
+        ("surface_container_high", &f3),
+        ("surface_container_highest", &f4),
+        ("surface_variant", &f3),
+        ("outline_variant", &f4),
+        ("inverse_on_surface", &f0),
+    ] {
+        poner(rol, color);
+    }
+    for (rol, color) in &acentos {
+        poner(rol, color);
     }
 }
 
@@ -520,31 +606,66 @@ terminal = [
         }
     }
 
+    fn diferencia_de_matiz(a: f64, b: f64) -> f64 {
+        let d = (a - b).abs() % 360.0;
+        d.min(360.0 - d)
+    }
+
     #[test]
     fn el_papel_sigue_al_color_de_partida() {
-        for (partida, esperado) in [
-            ("#c9a227", "pergamino"), // amarillo
-            ("#d33a2c", "pergamino"), // rojo
-            ("#3a6326", "hueso"),     // verde
-            ("#808080", "hueso"),     // gris
-            ("#7a7468", "hueso"),     // casi gris
-            ("#1f8a8a", "marfil"),    // verde azulado
-            ("#2a5cb8", "marfil"),    // azul acero
-            ("#5a3fd0", "papel"),     // violeta
-            ("#b0368a", "papel"),     // magenta
+        for partida in [
+            "#c9a227", "#d33a2c", "#3a6326", "#1f8a8a", "#2a5cb8", "#5a3fd0", "#b0368a",
         ] {
-            assert_eq!(papel_para(partida).nombre, esperado, "{partida}");
+            let p = papel_para(partida);
+            let (_, c, h) = a_oklch(&p[2]);
+            assert!(
+                diferencia_de_matiz(h, a_oklch(partida).2) < 8.0,
+                "{partida}: {}",
+                p[2]
+            );
+            assert!(c > 0.005 && c < 0.025, "{partida}: croma {c}");
+        }
+        // Sin matiz que seguir, el crema.
+        for gris in ["#808080", "#7a7468"] {
+            let (_, _, h) = a_oklch(&papel_para(gris)[2]);
+            assert!(diferencia_de_matiz(h, MATIZ_CREMA) < 8.0, "{gris}");
+        }
+        // Dos wallpapers de matiz distinto dan fondos distintos.
+        assert_ne!(papel_para("#2a5cb8")[2], papel_para("#c9a227")[2]);
+    }
+
+    #[test]
+    fn oklch_de_ida_y_vuelta() {
+        for c in ["#907aa9", "#268bd2", "#efe4c2", "#000000", "#ffffff"] {
+            let (l, cr, h) = a_oklch(c);
+            assert_eq!(de_oklch(l, cr, h), c);
         }
     }
 
     #[test]
-    fn los_papeles_son_una_escalera_del_mas_claro_al_mas_oscuro() {
-        for p in &PAPELES {
-            let l: Vec<f64> = p.fondos.iter().map(|f| luminancia(f)).collect();
-            assert!(l.windows(2).all(|w| w[0] >= w[1]), "{}", p.nombre);
+    fn el_papel_es_una_escalera_que_se_lee() {
+        for partida in [
+            "#c9a227", "#d33a2c", "#3a6326", "#808080", "#1f8a8a", "#2a5cb8", "#5a3fd0", "#b0368a",
+        ] {
+            let p = papel_para(partida);
+            let l: Vec<f64> = p.iter().map(|f| luminancia(f)).collect();
+            assert!(l.windows(2).all(|w| w[0] >= w[1]), "{partida}: {p:?}");
             // La tinta de matugen (tono 10) tiene que leerse sobre el fondo más oscuro.
-            assert!(contraste("#1f1b13", p.fondos[5]) >= 7.0, "{}", p.nombre);
+            assert!(contraste("#1f1b13", &p[5]) >= 7.0, "{partida}");
         }
+    }
+
+    #[test]
+    fn un_acento_casi_negro_se_aclara_y_uno_bueno_no() {
+        let cont = &papel_para("#265737")[3];
+        let nuevo = levantar_acento("#0b3f22", cont);
+        let c = contraste(&nuevo, cont);
+        assert!((PISO_ACENTO..=TECHO_ACENTO).contains(&c), "{nuevo}: {c:.2}");
+        assert!(
+            diferencia_de_matiz(a_oklch(&nuevo).2, a_oklch("#0b3f22").2) < 5.0,
+            "{nuevo}"
+        );
+        assert_eq!(levantar_acento("#9e4300", cont), "#9e4300");
     }
 
     #[test]
@@ -559,11 +680,26 @@ terminal = [
             json!({ "colors": c })
         };
         let claro = json_matugen(volcado("#ffffff")).unwrap();
-        assert_eq!(claro["colors"]["surface"]["default"]["color"], "#efe4c2");
-        assert_eq!(claro["colors"]["surface"]["light"]["color"], "#efe4c2");
+        let p = papel_para("#c9a227");
+        assert_eq!(
+            claro["colors"]["surface"]["default"]["color"],
+            p[2].as_str()
+        );
+        assert_eq!(claro["colors"]["surface"]["light"]["color"], p[2].as_str());
         assert_eq!(claro["colors"]["surface"]["dark"]["color"], "#111111");
-        assert_eq!(claro["colors"]["surface_container"]["default"]["color"], "#e6d9b3");
-        assert_eq!(claro["colors"]["outline_variant"]["default"]["color"], "#c9b98a");
+        assert_eq!(
+            claro["colors"]["surface_container"]["default"]["color"],
+            p[3].as_str()
+        );
+        assert_eq!(
+            claro["colors"]["outline_variant"]["default"]["color"],
+            p[5].as_str()
+        );
+        // Los ANSI salen del papel ya puesto.
+        assert_eq!(
+            claro["colors"]["term0"],
+            claro["colors"]["surface_container_highest"]
+        );
         let oscuro = json_matugen(volcado("#101010")).unwrap();
         assert_eq!(oscuro["colors"]["surface"]["default"]["color"], "#101010");
     }

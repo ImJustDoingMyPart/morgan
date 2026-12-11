@@ -36,7 +36,16 @@ const PAPIRUS: &[(&str, &str, &str)] = &[
 
 const TELA_FAMILIA: &str = "Tela-circle";
 const PAPIRUS_FAMILIA: &str = "Papirus"; // no-tr
-const PAPIRUS_TEMA: &str = "Papirus-Dark";
+
+/// La variante del paquete que va con el tema: en uno claro, la clara. Los íconos simbólicos de
+/// la oscura son claros y sobre papel se veían lavados.
+fn variante(claro: bool) -> &'static str {
+    if claro { "light" } else { "dark" }
+}
+
+fn papirus_tema(claro: bool) -> &'static str {
+    if claro { "Papirus-Light" } else { "Papirus-Dark" } // no-tr
+}
 
 fn hsl(hex: &str) -> Option<(f64, f64, f64)> {
     let h = hex.strip_prefix('#')?;
@@ -78,9 +87,19 @@ fn mas_parecido<'a>(objetivo: &str, opciones: impl Iterator<Item = (&'a str, &'a
         .map(|(n, _)| n)
 }
 
+fn hoja() -> Option<String> {
+    std::fs::read_to_string(glib::user_config_dir().join("morgan/theme.css")).ok()
+}
+
+/// Claro si el fondo del tema lo es, con la misma regla que la opacidad de las superficies.
+fn tema_claro() -> bool {
+    use morgan_motor::color::{Paleta, luminancia};
+    hoja().is_some_and(|t| luminancia(&Paleta::desde_css(&t).surface) >= 0.18)
+}
+
 /// Lo trae la hoja de colores de morgan, que todo tema renderiza.
 fn primary() -> Option<String> {
-    let t = std::fs::read_to_string(glib::user_config_dir().join("morgan/theme.css")).ok()?;
+    let t = hoja()?;
     t.lines().find_map(|l| {
         let hex = l.strip_prefix("@define-color primary ")?.strip_suffix(';')?;
         (hex.len() == 7 && hex.starts_with('#')).then(|| hex.to_owned())
@@ -172,19 +191,22 @@ pub fn aplicar(familia: &str) -> Result<(), String> {
         return Err(trf!("no existe el paquete de íconos «{}»", familia));
     }
     let hex = primary();
+    let claro = tema_claro();
+    let v = variante(claro);
     match familia {
         TELA_FAMILIA => {
             let color = hex.as_deref().and_then(|h| mas_parecido(h, TELA.iter().copied()));
             let tema = color
-                .map(|c| format!("{TELA_FAMILIA}-{c}-dark"))
+                .map(|c| format!("{TELA_FAMILIA}-{c}-{v}"))
                 .filter(|t| instalado(t))
-                .unwrap_or_else(|| format!("{TELA_FAMILIA}-dark"));
+                .unwrap_or_else(|| format!("{TELA_FAMILIA}-{v}"));
             poner_tema(&tema);
         }
         PAPIRUS_FAMILIA => {
-            poner_tema(PAPIRUS_TEMA);
+            let tema = papirus_tema(claro);
+            poner_tema(tema);
             if let Some(h) = hex {
-                pintar_papirus(&h);
+                pintar_papirus(&h, tema);
             }
         }
         otro => poner_tema(otro),
@@ -211,14 +233,14 @@ fn papirus_local() -> PathBuf {
 ///
 /// `papirus-folders` escribe sobre el directorio del tema, y el del paquete es de root: se
 /// copia el tema a `~/.local/share/icons`, que la spec de íconos busca antes que `/usr/share`.
-fn pintar_papirus(hex: &str) {
+fn pintar_papirus(hex: &str, tema: &'static str) {
     let Some(color) = mas_parecido(hex, PAPIRUS.iter().map(|(n, h, _)| (*n, *h)))
         .and_then(|n| PAPIRUS.iter().find(|p| p.0 == n))
         .map(|p| p.2)
     else {
         return;
     };
-    let carpeta = papirus_local().join(PAPIRUS_TEMA).join("48x48/places/folder.svg");
+    let carpeta = papirus_local().join(tema).join("48x48/places/folder.svg");
     if std::fs::read_link(&carpeta).is_ok_and(|d| d == std::path::Path::new(&format!("folder-{color}.svg"))) {
         return;
     }
@@ -236,7 +258,7 @@ fn pintar_papirus(hex: &str) {
             }
         }
         let _ = std::process::Command::new("papirus-folders")
-            .args(["-t", PAPIRUS_TEMA, "-C", color, "-o"])
+            .args(["-t", tema, "-C", color, "-o"])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();

@@ -22,6 +22,8 @@ const RECETAS: [Receta; 6] = [
 ];
 
 /// El default de awww es 30, que en una barrida diagonal se nota escalonado.
+use std::time::Duration;
+
 const FPS: &str = "60";
 
 /// Con 6 recetas, sortear a ciegas repetiría una de cada seis veces.
@@ -89,9 +91,40 @@ pub fn fija(tipo: &str) -> Vec<String> {
         .to_vec()
 }
 
+/// Cuánto dura la transición que piden estos argumentos de `awww img`. Sin
+/// `--transition-duration`, la de awww (3 s, `awww img --help` de la versión instalada), salvo
+/// `simple` y `none`, que no la usan y son casi instantáneas.
+pub fn duracion(args: &[String]) -> Duration {
+    let valor = |clave: &str| {
+        args.windows(2)
+            .find(|w| w[0] == clave)
+            .map(|w| w[1].as_str())
+    };
+    if let Some(d) = valor("--transition-duration").and_then(|d| d.parse::<f64>().ok()) {
+        return Duration::from_secs_f64(d.max(0.0));
+    }
+    match valor("--transition-type") {
+        None | Some("simple" | "none") => Duration::ZERO,
+        Some(_) => Duration::from_secs(3),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_duracion_sale_de_los_argumentos() {
+        let a = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            duracion(&a(&["--transition-duration", "1.4"])),
+            Duration::from_millis(1400)
+        );
+        assert_eq!(duracion(&fija("wipe")), Duration::from_secs(3));
+        assert_eq!(duracion(&fija("none")), Duration::ZERO);
+        let (_, sorteada) = sortear(None, &mut |_| 3);
+        assert_eq!(duracion(&sorteada), Duration::from_millis(1300));
+    }
 
     #[test]
     fn nunca_repite_la_receta_anterior() {

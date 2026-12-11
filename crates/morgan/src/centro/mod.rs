@@ -193,9 +193,12 @@ impl Centro {
         );
         let (l, ts) = (lista.clone(), toasts.clone());
         s.tema.al_cambiar(move |css, opacidad, borde| {
+            let _ = t.send(Orden::Tema(Paleta::desde_css(css), opacidad as f32, borde));
+        });
+        // El texto de las notificaciones se rasteriza con el color: una vez, con el final.
+        s.tema.al_asentar(move |css, _, _| {
             let p = Paleta::desde_css(css);
             l.poner_color(p.on_surface);
-            let _ = t.send(Orden::Tema(p, opacidad as f32, borde));
             ts.poner_color(p.on_surface);
         });
         let inner = Rc::new(Inner {

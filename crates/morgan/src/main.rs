@@ -187,7 +187,7 @@ fn main() -> ExitCode {
         if rota.is_none() {
             greeter::iniciar(&config_path);
         }
-        tema.al_cambiar(|_, _, _| greeter::copiar());
+        tema.al_asentar(|_, _, _| greeter::copiar());
         let compositor = Compositor::new();
         compositor.al_salidas(|_| greeter::copiar_tarde());
         // La escala y el tamaño de las salidas (`pixeles`) siguen a las que se conectan.
