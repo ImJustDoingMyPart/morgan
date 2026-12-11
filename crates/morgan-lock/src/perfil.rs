@@ -47,8 +47,40 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 pub fn paleta(ruta: &Path) -> Paleta {
-    Paleta::desde_css(&std::fs::read_to_string(ruta).unwrap_or_default())
+    de_noche(Paleta::desde_css(&std::fs::read_to_string(ruta).unwrap_or_default()))
 }
+
+/// El bloqueo no tiene papel debajo: flota sobre el fondo de pantalla oscurecido, así que su
+/// tinta tiene que ser clara en cualquier modo. Con un tema claro, la paleta se da vuelta (la
+/// tinta del tema pasa a ser el fondo y el papel, el texto) y los acentos se aclaran hasta
+/// leerse sobre la tinta. Con un tema oscuro no cambia nada.
+pub fn de_noche(p: Paleta) -> Paleta {
+    use morgan_motor::color::{BLANCO, Color, contraste, luminancia, mezclar};
+    if luminancia(&p.surface) < 0.18 {
+        return p;
+    }
+    let (tinta, papel) = (p.on_surface, p.surface);
+    let aclarar = |c: Color, minimo: f32| {
+        (0..=50)
+            .map(|k| mezclar(&c, &BLANCO, k as f32 / 50.0))
+            .find(|m| contraste(m, &tinta) >= minimo)
+            .unwrap_or(BLANCO)
+    };
+    Paleta {
+        primary: aclarar(p.primary, PISO_ACENTO),
+        tertiary: aclarar(p.tertiary, PISO_ACENTO),
+        error: aclarar(p.error, PISO_ACENTO),
+        on_surface: papel,
+        on_surface_variant: mezclar(&papel, &tinta, 0.25),
+        surface: tinta,
+        surface_container: mezclar(&tinta, &papel, 0.12),
+        surface_container_low: mezclar(&tinta, &papel, 0.06),
+        outline_variant: mezclar(&tinta, &papel, 0.3),
+    }
+}
+
+/// El de los acentos de los temas claros de morgan (`morgan-temas`, `PISO_ACENTO`).
+const PISO_ACENTO: f32 = 5.5;
 
 pub fn cargar_fondo(ruta: &Path) -> Option<Fondo> {
     let img = match fondo::cargar(ruta) {
@@ -166,5 +198,24 @@ mod tests {
         assert_eq!(leer_estilo("[shell]\n").unwrap(), Bloqueo::default());
         assert!(leer_estilo("[lock]\ntyping = \"nada\"\n").is_err());
         assert!(leer_estilo("no es toml [").is_err());
+    }
+
+    #[test]
+    fn el_bloqueo_se_lee_con_cualquier_tema() {
+        use morgan_motor::color::contraste;
+        let claro = Paleta::desde_css(
+            "@define-color surface #efecfb;\n@define-color on_surface #1e1a24;\n\
+             @define-color primary #5500aa;\n@define-color tertiary #780062;\n\
+             @define-color error #ba1a1a;\n",
+        );
+        let n = de_noche(claro);
+        assert_eq!((n.surface, n.on_surface), (claro.on_surface, claro.surface), "se da vuelta");
+        for (nombre, c) in [("primary", n.primary), ("tertiary", n.tertiary), ("error", n.error)] {
+            let k = contraste(&c, &n.surface);
+            assert!(k >= PISO_ACENTO, "{nombre}: {k:.2}");
+        }
+        // Uno oscuro queda como está.
+        let oscuro = Paleta::desde_css("@define-color surface #1e1e2e;\n@define-color on_surface #cdd6f4;\n");
+        assert_eq!(de_noche(oscuro), oscuro);
     }
 }
