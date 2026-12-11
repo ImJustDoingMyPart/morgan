@@ -139,13 +139,13 @@ impl Motor {
         }
         let fija = self.inner.config.borrow().transicion.clone();
         let transicion = if fija.is_empty() {
-            let (receta, args) = transicion::sortear(self.inner.receta.get(), &mut |n| {
+            let (receta, args) = transicion::sortear(self.inner.receta.get(), crate::pixeles::frecuencia(), &mut |n| {
                 glib::random_int_range(0, n as i32) as u32
             });
             self.inner.receta.set(Some(receta));
             args
         } else {
-            transicion::fija(&fija)
+            transicion::fija(&fija, crate::pixeles::frecuencia())
         };
         let img = img.to_string_lossy();
         let mut args: Vec<&str> = vec!["awww", "img", &img];

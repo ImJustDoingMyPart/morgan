@@ -109,6 +109,8 @@ pub struct Salida {
     pub alto: i32,
     pub enfocada: bool,
     pub activo: i64,
+    /// La frecuencia del modo, en Hz (60 si el compositor no la da).
+    pub hz: f64,
 }
 
 /// Lo que mira el dock para volver a leer las ventanas.

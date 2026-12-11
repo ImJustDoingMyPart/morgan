@@ -402,6 +402,8 @@ struct Monitor {
     focused: bool,
     #[serde(default)]
     disabled: bool,
+    #[serde(rename = "refreshRate", default)]
+    refresco: f64,
     #[serde(rename = "activeWorkspace")]
     activo: Option<IdWs>,
 }
@@ -437,6 +439,7 @@ impl Monitor {
             ancho: self.width,
             alto: self.height,
             enfocada: self.focused,
+            hz: if self.refresco > 0.0 { self.refresco } else { 60.0 },
             activo: self.activo.as_ref().map_or(0, |w| w.id),
         }
     }
@@ -657,7 +660,7 @@ mod tests {
     fn salidas_logicas_y_las_apagadas_no() {
         let m = r#"[
             {"id":0,"name":"DP-3","x":0,"y":0,"width":3840,"height":2160,"scale":2.0,
-             "transform":1,"focused":true,"activeWorkspace":{"id":2}},
+             "transform":1,"focused":true,"activeWorkspace":{"id":2},"refreshRate":299.99},
             {"id":1,"name":"HDMI-A-1","x":1920,"y":0,"width":1920,"height":1080,"scale":1.0,
              "disabled":true,"activeWorkspace":{"id":4}}
         ]"#;
@@ -666,6 +669,10 @@ mod tests {
         assert_eq!((s[0].rect.w, s[0].rect.h), (1080, 1920));
         assert_eq!((s[0].ancho, s[0].alto, s[0].activo), (3840, 2160, 2));
         assert!(s[0].enfocada);
+        assert!((s[0].hz - 299.99).abs() < 1e-9);
+        // Sin el dato, 60.
+        let sin = leer_salidas(r#"[{"id":0,"name":"X","x":0,"y":0,"width":10,"height":10}]"#).unwrap();
+        assert_eq!(sin[0].hz, 60.0);
     }
 
     #[test]

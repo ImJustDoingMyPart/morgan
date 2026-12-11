@@ -10,7 +10,7 @@ Temas claros. Ocho paletas claras oficiales se suman a los presets: Flexoki Ligh
 
 Con Matugen en modo claro, el blanco del tema deja de ser el blanco liso de Material: es un papel apenas teñido con el color del fondo de pantalla, así que cambia de un fondo a otro tanto como el oscuro. Los acentos que Matugen deja casi negros (con el tipo Contenido y un fondo de pantalla oscuro) se aclaran hasta leerse como acento y no como texto. Los íconos de Papirus y Tela-circle pasan a su variante clara con un tema claro.
 
-Cambiar de tema o de fondo de pantalla ya no cambia los colores de golpe. La barra, el dock, el centro y los menús pasan de un tema al otro en 0,8 s, y las demás apps cambian a mitad de la transición del fondo de pantalla, todas juntas.
+Cambiar de tema o de fondo de pantalla ya no cambia los colores de golpe. La barra, el dock, el centro y los menús pasan de un tema al otro en 0,8 s, y las demás apps cambian a mitad de la transición del fondo de pantalla, todas juntas. El fundido y la transición del fondo de pantalla avanzan a la frecuencia del monitor (antes, la transición iba siempre a 60 cuadros por segundo y en un monitor rápido se veía a los saltos).
 
 Apariencia › Tema y colores empieza con una fila Modo, oscuro o claro. La galería de presets muestra solo los temas del modo vigente (Matugen siempre está), y cambiar de modo pasa al tema par del otro modo, o a Matugen si el actual no tiene. La fila Variante de la sección de Matugen ya no está: su trabajo lo hace la fila Modo.
 

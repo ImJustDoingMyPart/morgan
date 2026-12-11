@@ -109,6 +109,8 @@ pub struct Modo {
     pub height: i32,
     #[serde(default)]
     pub current: bool,
+    #[serde(default)]
+    pub refresh_mhz: i64,
 }
 
 fn uno() -> f64 {
@@ -268,6 +270,10 @@ impl Estado {
                     ancho: modo.map_or(o.logical_size.width, |m| m.width),
                     alto: modo.map_or(o.logical_size.height, |m| m.height),
                     enfocada: o.focused,
+                    hz: modo
+                        .map(|m| m.refresh_mhz as f64 / 1000.0)
+                        .filter(|hz| *hz > 0.0)
+                        .unwrap_or(60.0),
                     activo: o
                         .active_workspace
                         .as_deref()
@@ -538,7 +544,7 @@ mod tests {
     const SALIDAS: &str = r#"[
         {"active_workspace":"HEADLESS-1:1","enabled":true,"focused":true,
          "logical_size":{"height":720,"width":1280},"name":"HEADLESS-1",
-         "modes":[{"current":true,"height":1440,"width":2560,"refresh_mhz":0}],
+         "modes":[{"current":true,"height":1440,"width":2560,"refresh_mhz":300000}],
          "position":{"x":2560,"y":0},"powered":true,"scale":2.0},
         {"active_workspace":"DP-3:2","enabled":true,"focused":false,
          "logical_size":{"height":1440,"width":2560},"name":"DP-3","modes":[],
@@ -556,6 +562,15 @@ mod tests {
         };
         e.al_dia();
         e
+    }
+
+    #[test]
+    fn la_frecuencia_sale_del_modo_actual() {
+        let s = estado().salidas();
+        let hz = |n: &str| s.iter().find(|o| o.nombre == n).map(|o| o.hz);
+        assert_eq!(hz("HEADLESS-1"), Some(300.0));
+        // Sin modos, 60.
+        assert_eq!(hz("DP-3"), Some(60.0));
     }
 
     #[test]

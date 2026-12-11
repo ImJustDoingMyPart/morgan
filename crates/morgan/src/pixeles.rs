@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use crate::compositor::Salida;
 use morgan_motor::vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
@@ -12,10 +12,19 @@ use morgan_motor::vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 static ESCALA: AtomicI32 = AtomicI32::new(1);
 /// El ancho y el alto de la salida más grande, en píxeles, en una sola palabra.
 static GRANDE: AtomicU64 = AtomicU64::new(0);
+/// La frecuencia más alta de las salidas, en Hz.
+static HZ: AtomicU32 = AtomicU32::new(60);
 
 /// La escala más alta de las salidas, redondeada para arriba: las imágenes se arman para ella.
 pub fn escala() -> i32 {
     ESCALA.load(Ordering::Relaxed).max(1)
+}
+
+/// La frecuencia más alta de las salidas, en Hz: las animaciones que no van con el cuadro de
+/// una superficie (el fundido entre temas, la transición de awww) avanzan a este ritmo. A 60
+/// sobre un monitor de 300 Hz se ven a los saltos al lado del cursor.
+pub fn frecuencia() -> u32 {
+    HZ.load(Ordering::Relaxed).max(1)
 }
 
 /// El tamaño en píxeles de la salida más grande.
@@ -34,6 +43,8 @@ pub fn poner_salidas(salidas: &[Salida]) {
         .iter()
         .max_by_key(|s| i64::from(s.ancho) * i64::from(s.alto))
         .map_or(0, |s| (u64::from(s.ancho as u32) << 32) | u64::from(s.alto as u32));
+    let hz = salidas.iter().map(|s| s.hz.round() as u32).max().unwrap_or(60);
+    HZ.store(hz.max(1), Ordering::Relaxed);
     ESCALA.store(escala.max(1), Ordering::Relaxed);
     GRANDE.store(grande, Ordering::Relaxed);
 }

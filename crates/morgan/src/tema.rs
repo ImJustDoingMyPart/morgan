@@ -46,8 +46,11 @@ struct Fundido {
 /// Lo que tarda el paso de un tema a otro. Arranca a mitad de la transición del wallpaper (que
 /// dura de 1 a 1,9 s), así que termina más o menos con ella.
 const FUNDIDO: Duration = Duration::from_millis(800);
-/// Un cuadro de 60 Hz: cada superficie se marca sucia y se pinta en su próximo cuadro.
-const CUADRO: Duration = Duration::from_millis(16);
+/// Un cuadro del monitor más rápido: cada superficie se marca sucia y se pinta en su próximo
+/// cuadro. A 60 pasos por segundo, sobre un monitor de 300 Hz el fundido se veía a los saltos.
+fn cuadro_del_monitor() -> Duration {
+    Duration::from_secs_f64(1.0 / f64::from(crate::pixeles::frecuencia()))
+}
 
 type Oyente = Box<dyn Fn(&str, f64, Borde)>;
 
@@ -195,7 +198,7 @@ impl Inner {
         };
         self.cargado.borrow_mut().0 = ahora.to_owned();
         let weak = Rc::downgrade(self);
-        let reloj = glib::timeout_add_local(CUADRO, move || {
+        let reloj = glib::timeout_add_local(cuadro_del_monitor(), move || {
             let Some(inner) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };

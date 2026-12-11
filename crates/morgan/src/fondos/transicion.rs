@@ -24,10 +24,10 @@ const RECETAS: [Receta; 6] = [
 /// El default de awww es 30, que en una barrida diagonal se nota escalonado.
 use std::time::Duration;
 
-const FPS: &str = "60";
 
 /// Con 6 recetas, sortear a ciegas repetiría una de cada seis veces.
-pub fn sortear(anterior: Option<Receta>, azar: &mut impl FnMut(u32) -> u32) -> (Receta, Vec<String>) {
+/// `fps`: la frecuencia del monitor (awww no anima más rápido aunque se le pida).
+pub fn sortear(anterior: Option<Receta>, fps: u32, azar: &mut impl FnMut(u32) -> u32) -> (Receta, Vec<String>) {
     let candidatas: Vec<Receta> = RECETAS.into_iter().filter(|r| Some(*r) != anterior).collect();
     let receta = candidatas[azar(candidatas.len() as u32) as usize];
     let duracion = format!("1.{}", azar(10));
@@ -77,7 +77,7 @@ pub fn sortear(anterior: Option<Receta>, azar: &mut impl FnMut(u32) -> u32) -> (
         ),
     }
     par("--transition-duration", duracion);
-    par("--transition-fps", FPS.into());
+    par("--transition-fps", fps.to_string());
     (receta, a)
 }
 
@@ -85,8 +85,9 @@ fn uno_de(azar: &mut impl FnMut(u32) -> u32, o: &[&str]) -> String {
     o[azar(o.len() as u32) as usize].to_owned()
 }
 
-pub fn fija(tipo: &str) -> Vec<String> {
-    ["--transition-type", tipo, "--transition-fps", FPS]
+pub fn fija(tipo: &str, fps: u32) -> Vec<String> {
+    let fps = fps.to_string();
+    ["--transition-type", tipo, "--transition-fps", &fps]
         .map(str::to_owned)
         .to_vec()
 }
@@ -120,10 +121,12 @@ mod tests {
             duracion(&a(&["--transition-duration", "1.4"])),
             Duration::from_millis(1400)
         );
-        assert_eq!(duracion(&fija("wipe")), Duration::from_secs(3));
-        assert_eq!(duracion(&fija("none")), Duration::ZERO);
-        let (_, sorteada) = sortear(None, &mut |_| 3);
+        assert_eq!(duracion(&fija("wipe", 60)), Duration::from_secs(3));
+        assert_eq!(duracion(&fija("none", 60)), Duration::ZERO);
+        let (_, sorteada) = sortear(None, 300, &mut |_| 3);
         assert_eq!(duracion(&sorteada), Duration::from_millis(1300));
+        // La transición anda a la frecuencia del monitor.
+        assert!(sorteada.windows(2).any(|w| w[0] == "--transition-fps" && w[1] == "300"));
     }
 
     #[test]
@@ -131,7 +134,7 @@ mod tests {
         for anterior in RECETAS {
             for semilla in 0..12 {
                 let mut azar = |n: u32| semilla % n;
-                let (r, _) = sortear(Some(anterior), &mut azar);
+                let (r, _) = sortear(Some(anterior), 60, &mut azar);
                 assert_ne!(r, anterior);
             }
         }
@@ -145,7 +148,7 @@ mod tests {
                 x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 (x >> 8) % n
             };
-            let (_, a) = sortear(None, &mut azar);
+            let (_, a) = sortear(None, 60, &mut azar);
             assert_eq!(a.len() % 2, 0);
             assert_eq!(a[0], "--transition-type");
             assert!(a.ends_with(&["--transition-fps".into(), "60".into()]));
