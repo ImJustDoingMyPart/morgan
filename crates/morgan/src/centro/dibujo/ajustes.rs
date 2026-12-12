@@ -1626,28 +1626,77 @@ impl AjustesUi {
         let en_pagina = self.zona == Zona::Pagina;
         let tipeando = !en_pagina && !self.buscador.texto.is_empty();
         match k {
-            Keysym::Left | Keysym::Right if tipeando => {
+            Keysym::Left | Keysym::Right | Keysym::Home | Keysym::End if tipeando => {
                 let mut no = false;
                 editar(&mut self.buscador, k, utf8, ctrl, &mut no, &mut pedidos);
             }
+            // Una lista desplegada se cierra primero, y lo elegido vuelve a su fila.
+            Keysym::Escape if en_pagina && self.abierta.is_some() => self.cerrar_lista_elegida(),
             Keysym::Escape if en_pagina => self.a_la_zona(Zona::Indice),
             Keysym::Escape if !self.buscador.texto.is_empty() => {
                 self.buscador = Entrada::default();
                 pedidos.push(Pedido::Gtk(EventoAjustes::Texto(String::new())));
             }
             Keysym::Escape => pedidos.push(Pedido::Gtk(EventoAjustes::Cerrado)),
-            Keysym::Left | Keysym::ISO_Left_Tab if en_pagina => self.a_la_zona(Zona::Indice),
+            // De categoría en categoría, salteando las secciones.
+            Keysym::Down | Keysym::Up if ctrl => {
+                let paso = if k == Keysym::Down { 1 } else { -1 };
+                self.saltar_categoria(paso, &mut pedidos);
+            }
+            Keysym::Home | Keysym::End if en_pagina => {
+                let e = &self.hoja.enfocables;
+                let o = if k == Keysym::Home {
+                    e.first()
+                } else {
+                    e.last()
+                };
+                if let Some(&o) = o {
+                    self.elegido = Some(o);
+                    self.mostrar_elegido();
+                }
+            }
+            Keysym::Home | Keysym::End => {
+                let n = self.indice.filas.len();
+                if n > 0 {
+                    let i = if k == Keysym::Home { 0 } else { n - 1 };
+                    self.elegir_indice(i, &mut pedidos);
+                }
+            }
+            Keysym::Left | Keysym::Right if en_pagina => {
+                let paso = if k == Keysym::Right { 1 } else { -1 };
+                self.de_costado(paso, &mut pedidos);
+            }
+            // Shift+Tab es el Tab al revés; desde lo primero de la página, al índice.
+            Keysym::ISO_Left_Tab if en_pagina => {
+                let e = &self.hoja.enfocables;
+                match self.elegido.and_then(|a| e.iter().position(|x| *x == a)) {
+                    Some(p) if p > 0 => self.mover_en_pagina(-1),
+                    _ => self.a_la_zona(Zona::Indice),
+                }
+            }
             Keysym::Return | Keysym::KP_Enter | Keysym::ISO_Enter | Keysym::space if en_pagina => {
                 if let Some(o) = self.elegido {
                     self.activar(o, &mut pedidos);
                 }
             }
-            Keysym::Down | Keysym::Tab if en_pagina => self.mover_en_pagina(1),
-            Keysym::Up if en_pagina => self.mover_en_pagina(-1),
+            Keysym::Tab if en_pagina => self.mover_en_pagina(1),
+            Keysym::Down if en_pagina => self.mover_vertical(1),
+            Keysym::Up if en_pagina => self.mover_vertical(-1),
             Keysym::Page_Down | Keysym::Page_Up => {
                 let paso = if k == Keysym::Page_Down { 1.0 } else { -1.0 };
                 let v = self.scroll.hasta + paso * self.vista_pagina.height() * 0.9;
-                self.scroll.poner(v.clamp(0.0, self.max_scroll()));
+                let v = v.clamp(0.0, self.max_scroll());
+                self.scroll.poner(v);
+                // Lo elegido viaja con la página: lo primero que queda a la vista.
+                if en_pagina
+                    && let Some(&o) = self
+                        .hoja
+                        .enfocables
+                        .iter()
+                        .find(|&&o| self.hoja.caja(o).is_some_and(|r| r.y0 >= v))
+                {
+                    self.elegido = Some(o);
+                }
             }
             Keysym::Right | Keysym::Tab | Keysym::Return | Keysym::KP_Enter | Keysym::ISO_Enter => {
                 self.a_la_zona(Zona::Pagina);
@@ -1751,6 +1800,111 @@ impl AjustesUi {
         };
         self.elegido = Some(e[nueva as usize]);
         self.mostrar_elegido();
+    }
+
+    /// Arriba y Abajo: en una galería, de fila en fila de la grilla; al salir de ella, o
+    /// fuera de una, como Tab.
+    fn mover_vertical(&mut self, paso: i64) {
+        if let Some((l, k, n)) = self.en_galeria() {
+            match en_grilla(k, n, COLUMNAS, paso) {
+                Some(j) => {
+                    self.elegido = Some(Objetivo::Ajuste(Lugar {
+                        opcion: Some(j),
+                        ..l
+                    }));
+                    self.mostrar_elegido();
+                    return;
+                }
+                // Se sale desde la punta de la galería, no desde el medio de su orden.
+                None => {
+                    let punta = if paso > 0 { n - 1 } else { 0 };
+                    self.elegido = Some(Objetivo::Ajuste(Lugar {
+                        opcion: Some(punta),
+                        ..l
+                    }));
+                }
+            }
+        }
+        self.mover_en_pagina(paso);
+    }
+
+    /// Izquierda y Derecha en la página: en una galería, de columna en columna (desde la
+    /// primera, Izquierda vuelve al índice); en una fila con lista, la opción de al lado sin
+    /// desplegarla; con una desplegada, Izquierda la cierra.
+    fn de_costado(&mut self, paso: i64, pedidos: &mut Vec<Pedido>) {
+        if self.abierta.is_some() {
+            if paso < 0 {
+                self.cerrar_lista_elegida();
+            }
+            return;
+        }
+        if let Some((l, k, n)) = self.en_galeria() {
+            let col = k % COLUMNAS;
+            if paso < 0 && col == 0 {
+                self.a_la_zona(Zona::Indice);
+            } else if paso < 0 {
+                self.elegido = Some(Objetivo::Ajuste(Lugar {
+                    opcion: Some(k - 1),
+                    ..l
+                }));
+            } else if col + 1 < COLUMNAS && k + 1 < n {
+                self.elegido = Some(Objetivo::Ajuste(Lugar {
+                    opcion: Some(k + 1),
+                    ..l
+                }));
+            }
+            return;
+        }
+        if let Some(Objetivo::Ajuste(l)) = self.elegido
+            && l.opcion.is_none()
+            && let Some(Fila::Ajuste {
+                control: Control::Lista(ops),
+                ..
+            }) = self.fila(l)
+        {
+            let activa = ops.iter().position(|o| o.activa);
+            if let Some(j) = vecina_en_lista(activa, ops.len(), paso) {
+                self.hacer(l, ops[j].que.clone(), pedidos);
+            }
+            return;
+        }
+        if paso < 0 {
+            self.a_la_zona(Zona::Indice);
+        }
+    }
+
+    /// La galería de lo elegido: su lugar, la opción y cuántas tiene.
+    fn en_galeria(&self) -> Option<(Lugar, usize, usize)> {
+        let Some(Objetivo::Ajuste(l)) = self.elegido else {
+            return None;
+        };
+        let k = l.opcion?;
+        match self.fila(Lugar { opcion: None, ..l })? {
+            Fila::Galeria { opciones, .. } => Some((l, k, opciones.len())),
+            _ => None,
+        }
+    }
+
+    fn cerrar_lista_elegida(&mut self) {
+        let Some(l) = self.abierta else { return };
+        self.cerrar_listas(Instant::now());
+        self.elegido = Some(Objetivo::Ajuste(l));
+        self.mostrar_elegido();
+    }
+
+    fn saltar_categoria(&mut self, paso: i64, pedidos: &mut Vec<Pedido>) {
+        let categorias: Vec<bool> = self
+            .indice
+            .filas
+            .iter()
+            .map(|f| f.glifo.is_some())
+            .collect();
+        if let Some(j) = categoria_vecina(&categorias, self.indice.elegida, paso) {
+            if self.zona == Zona::Pagina {
+                self.a_la_zona(Zona::Indice);
+            }
+            self.elegir_indice(j, pedidos);
+        }
     }
 
     fn mover_en_indice(&mut self, paso: i64, pedidos: &mut Vec<Pedido>) {
@@ -2038,6 +2192,38 @@ struct MedidaOpcion {
     alto: f64,
 }
 
+/// Arriba o Abajo (`paso` ±1) en una grilla de `n` opciones en `columnas`: la de la fila de al
+/// lado, en la misma columna o la última si esa fila es más corta; `None` si no hay fila.
+fn en_grilla(k: usize, n: usize, columnas: usize, paso: i64) -> Option<usize> {
+    if paso > 0 {
+        ((k / columnas + 1) * columnas < n).then(|| (k + columnas).min(n - 1))
+    } else {
+        (k >= columnas).then(|| k - columnas)
+    }
+}
+
+/// La opción de al lado de la puesta en una lista de `n`, sin dar la vuelta; sin ninguna
+/// puesta, la primera o la última.
+fn vecina_en_lista(activa: Option<usize>, n: usize, paso: i64) -> Option<usize> {
+    if n == 0 {
+        return None;
+    }
+    let Some(a) = activa else {
+        return Some(if paso > 0 { 0 } else { n - 1 });
+    };
+    let j = a as i64 + paso;
+    (0..n as i64).contains(&j).then_some(j as usize)
+}
+
+/// La categoría anterior o siguiente del índice (`categorias[i]` dice si la fila es una),
+/// dando la vuelta; desde una sección, Arriba va a la suya.
+fn categoria_vecina(categorias: &[bool], i: usize, paso: i64) -> Option<usize> {
+    let n = categorias.len() as i64;
+    (1..=n)
+        .map(|d| (i as i64 + paso * d).rem_euclid(n) as usize)
+        .find(|&j| j != i && categorias[j])
+}
+
 /// Las columnas de una grilla pareja (`column-homogeneous`): dónde empieza cada una y su
 /// ancho, en enteros, el resto a las primeras.
 pub(super) fn parejas(total: f64, n: usize, espacio: f64) -> Vec<(f64, f64)> {
@@ -2123,5 +2309,36 @@ mod tests {
         assert_eq!(e.texto, "n");
         editar(&mut e, Keysym::a, Some("a"), false, &mut r, &mut p);
         assert_eq!(e.texto, "na");
+    }
+
+    #[test]
+    fn la_grilla_se_recorre_de_fila_en_fila() {
+        // 7 opciones en 3 columnas: 0 1 2 / 3 4 5 / 6
+        assert_eq!(en_grilla(1, 7, 3, 1), Some(4));
+        assert_eq!(en_grilla(5, 7, 3, 1), Some(6));
+        assert_eq!(en_grilla(6, 7, 3, 1), None);
+        assert_eq!(en_grilla(4, 7, 3, -1), Some(1));
+        assert_eq!(en_grilla(2, 7, 3, -1), None);
+        assert_eq!(en_grilla(0, 3, 3, 1), None);
+    }
+
+    #[test]
+    fn la_lista_cambia_a_la_de_al_lado_sin_dar_la_vuelta() {
+        assert_eq!(vecina_en_lista(Some(1), 3, 1), Some(2));
+        assert_eq!(vecina_en_lista(Some(2), 3, 1), None);
+        assert_eq!(vecina_en_lista(Some(0), 3, -1), None);
+        assert_eq!(vecina_en_lista(None, 3, -1), Some(2));
+        assert_eq!(vecina_en_lista(None, 0, 1), None);
+    }
+
+    #[test]
+    fn las_categorias_se_saltan_sin_pasar_por_las_secciones() {
+        // Apariencia (0) con dos secciones abiertas, Shell (3), Sistema (4).
+        let c = [true, false, false, true, true];
+        assert_eq!(categoria_vecina(&c, 0, 1), Some(3));
+        assert_eq!(categoria_vecina(&c, 2, -1), Some(0));
+        assert_eq!(categoria_vecina(&c, 4, 1), Some(0));
+        assert_eq!(categoria_vecina(&c, 0, -1), Some(4));
+        assert_eq!(categoria_vecina(&[true], 0, 1), None);
     }
 }
