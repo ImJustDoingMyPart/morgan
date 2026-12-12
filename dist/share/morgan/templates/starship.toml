@@ -3,24 +3,25 @@
 # archivo es el prompt del usuario: solo se agrega `palette = "theme"` si falta.
 
 [palettes.theme]
-# Colores estándar
+# Colores estándar. El cian y el magenta son los ANSI de la terminal (term6 y term5), que
+# en un tema claro llevan el piso de contraste de los acentos.
 blue      = "{{colors.secondary.default.hex}}"
 red       = "{{colors.error.default.hex}}"
 green     = "{{colors.primary.default.hex}}"
 yellow    = "{{colors.tertiary.default.hex}}"
-cyan      = "{{colors.secondary_fixed_dim.default.hex}}"
-magenta   = "{{colors.primary_fixed_dim.default.hex}}"
+cyan      = "{{colors.term6.default.hex}}"
+magenta   = "{{colors.term5.default.hex}}"
 white     = "{{colors.on_surface.default.hex}}"
 black     = "{{colors.surface_container_highest.default.hex}}"
 
 # Nombres compatibles con Catppuccin, que es lo que asumen la mayoría de los presets
 rosewater = "{{colors.tertiary.default.hex}}"
 flamingo  = "{{colors.error.default.hex}}"
-pink      = "{{colors.primary_fixed_dim.default.hex}}"
+pink      = "{{colors.term5.default.hex}}"
 mauve     = "{{colors.secondary.default.hex}}"
 maroon    = "{{colors.error.default.hex}}"
 peach     = "{{colors.tertiary.default.hex}}"
-teal      = "{{colors.secondary_fixed_dim.default.hex}}"
+teal      = "{{colors.term6.default.hex}}"
 sky       = "{{colors.secondary.default.hex}}"
 sapphire  = "{{colors.secondary.default.hex}}"
 lavender  = "{{colors.primary.default.hex}}"

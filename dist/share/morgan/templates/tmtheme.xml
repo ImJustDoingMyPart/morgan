@@ -21,7 +21,7 @@
 
     negro    -> surface_container_highest      amarillo -> tertiary
     verde    -> primary                        azul     -> secondary
-    magenta  -> primary_fixed_dim              cursor   -> on_surface
+    magenta  -> term5 (con piso en temas claros) cursor -> on_surface
 
   Sin placeholders dentro de este comentario: el motor de matugen no los distingue.
 -->
@@ -117,7 +117,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -596,7 +596,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -607,7 +607,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -618,7 +618,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -840,7 +840,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
           <key>fontStyle</key>
           <string/>
         </dict>
@@ -1097,7 +1097,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1274,7 +1274,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1355,7 +1355,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
           <key>fontStyle</key>
           <string/>
         </dict>
@@ -1517,7 +1517,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1598,7 +1598,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1653,7 +1653,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1865,7 +1865,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1953,7 +1953,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1964,7 +1964,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
           <key>fontStyle</key>
           <string>italic</string>
         </dict>
@@ -2092,7 +2092,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>{{colors.primary_fixed_dim.default.hex}}</string>
+          <string>{{colors.term5.default.hex}}</string>
         </dict>
       </dict>
       <dict>

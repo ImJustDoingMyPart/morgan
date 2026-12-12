@@ -180,6 +180,14 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
     for (i, v) in term.iter().enumerate() {
         poner(&format!("term{i}"), &resolver(&p, v, &[])?);
     }
+    if clara {
+        let fondos = [r["surface"].clone(), r["surface_container"].clone()];
+        for i in ANSI_CON_TINTE {
+            let k = format!("term{i}");
+            let v = ansi_legible(&r[&k], &fondos);
+            r.insert(k, v);
+        }
+    }
     Ok(r)
 }
 
@@ -215,6 +223,19 @@ const PISO_TEXTO_SECUNDARIO: f64 = 5.0;
 const PISO_ACENTO: f64 = 5.5;
 const PISO_APAGADO: f64 = 3.0;
 const PISO_BORDE: f64 = 1.5;
+
+/// Los ANSI con tinte: rojo, verde, amarillo, azul, magenta y cian, normales y brillantes. El
+/// 0, el 7, el 8 y el 15 son el fondo, el texto y el texto apagado, que ya tienen su piso.
+const ANSI_CON_TINTE: [usize; 12] = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14];
+
+/// Un ANSI con tinte de un tema claro, oscurecido hasta leerse como un acento sobre el fondo y
+/// el contenedor. Los de Matugen salen de roles "fixed", que son claros en los dos modos, y
+/// los de varios autores (el cian, el magenta) están pensados para fondos oscuros: escrito o
+/// seleccionado con ellos, el texto casi no se veía.
+fn ansi_legible(col: &str, fondos: &[String]) -> String {
+    let fondos: Vec<&str> = fondos.iter().map(String::as_str).collect();
+    oscurecer(col, &fondos, PISO_ACENTO)
+}
 
 /// `col`, o su versión más oscura (mismo matiz y misma saturación, menos luminosidad) que llega
 /// a `minimo`:1 contra todos los `fondos`. Los valores del autor de cada tema claro (Everforest,
@@ -280,7 +301,32 @@ pub fn json_matugen(mut volcado: Value) -> Result<Value, String> {
             .ok_or_else(|| trf!("el volcado de matugen no trae `{}`", rol))?;
         colores.insert(format!("term{i}"), v);
     }
+    ansi_de_papel(colores);
     Ok(volcado)
+}
+
+/// Con un tema claro, los ANSI con tinte de Matugen pasan por `ansi_legible`.
+fn ansi_de_papel(colores: &mut serde_json::Map<String, Value>) {
+    let hex = |colores: &serde_json::Map<String, Value>, rol: &str| {
+        colores.get(rol)?.pointer("/default/color")?.as_str().map(str::to_owned)
+    };
+    let (Some(fondo), Some(contenedor)) = (hex(colores, "surface"), hex(colores, "surface_container")) else {
+        return;
+    };
+    if luminancia(&fondo) < 0.18 {
+        return;
+    }
+    let fondos = [fondo, contenedor];
+    for i in ANSI_CON_TINTE {
+        let k = format!("term{i}");
+        let Some(col) = hex(colores, &k) else { continue };
+        let nuevo = ansi_legible(&col, &fondos);
+        if let Some(r) = colores.get_mut(&k).and_then(Value::as_object_mut) {
+            for variante in ["default", "light"] {
+                r.insert(variante.to_owned(), json!({ "color": nuevo }));
+            }
+        }
+    }
 }
 
 /// Matiz (0 a 360) y saturación (0 a 1) de un `#rrggbb`.
@@ -525,6 +571,31 @@ terminal = [
     }
 
     #[test]
+    fn los_ansi_de_matugen_claro_se_leen_y_los_del_oscuro_no_cambian() {
+        // El volcado real del 2026-12-11 que dejaba el magenta y el cian casi del color del
+        // papel: primary_fixed_dim #ffb59a y secondary_fixed_dim #fab79f.
+        let rol = |c: &str| json!({ "default": { "color": c }, "light": { "color": c }, "dark": { "color": c } });
+        let volcado = |fondo: &str| {
+            let mut c: serde_json::Map<String, Value> = TERM_MATUGEN.iter().map(|r| (r.to_string(), rol("#84523e"))).collect();
+            c.insert("primary_fixed_dim".into(), rol("#ffb59a"));
+            c.insert("secondary_fixed_dim".into(), rol("#fab79f"));
+            for r in ["background", "surface", "surface_container"] {
+                c.insert(r.into(), rol(fondo));
+            }
+            c.insert("source_color".into(), rol("#9b3e17"));
+            json!({ "colors": c })
+        };
+        let claro = json_matugen(volcado("#fbeae4")).unwrap();
+        let f = claro["colors"]["surface"]["default"]["color"].as_str().unwrap().to_owned();
+        for i in ANSI_CON_TINTE {
+            let c = claro["colors"][format!("term{i}")]["default"]["color"].as_str().unwrap();
+            assert!(contraste(c, &f) >= PISO_ACENTO, "term{i} {c} sobre {f}");
+        }
+        let oscuro = json_matugen(volcado("#1a1110")).unwrap();
+        assert_eq!(oscuro["colors"]["term5"]["default"]["color"], "#ffb59a");
+    }
+
+    #[test]
     fn matugen_agrega_los_ansi() {
         let roles: serde_json::Map<String, Value> = TERM_MATUGEN
             .iter()
@@ -573,6 +644,12 @@ terminal = [
                 for (rol, minimo) in piso {
                     let c = contraste(&r[rol], &r[fondo]);
                     assert!(c >= minimo, "{nombre}: {rol} sobre {fondo} da {c:.2}, pide {minimo}");
+                }
+            }
+            for i in ANSI_CON_TINTE {
+                for fondo in ["surface", "surface_container"] {
+                    let c = contraste(&r[&format!("term{i}")], &r[fondo]);
+                    assert!(c >= PISO_ACENTO, "{nombre}: term{i} sobre {fondo} da {c:.2}");
                 }
             }
             let borde = contraste(&r["outline_variant"], &r["surface"]);
