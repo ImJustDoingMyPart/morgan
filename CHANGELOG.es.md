@@ -16,7 +16,9 @@ Cambiar de tema o de fondo de pantalla ya no cambia los colores de golpe. La bar
 
 Apariencia › Tema y colores empieza con una fila Modo, oscuro o claro. La galería de presets muestra solo los temas del modo vigente (Matugen siempre está), y cambiar de modo pasa al tema par del otro modo, o a Matugen si el actual no tiene. La fila Variante de la sección de Matugen ya no está: su trabajo lo hace la fila Modo.
 
-La Opacidad pasa de Shell a Apariencia › Tema y colores, debajo de Modo, y con un tema claro dice cuánto se ve de verdad (el shell vela un tercio de lo elegido). En Umbriel mueve también la opacidad de todas las ventanas, escrita en `~/.config/umbriel/morgan-base.toml`. Ese archivo se carga antes que `user.toml`, así una regla propia para una app la sigue pisando; los juegos quedan opacos. `morgan` agrega el archivo a un cargador existente, y una regla general de `user.toml` que fije `opacity` le gana al control hasta que se la quite.
+La Opacidad pasa de Shell a Apariencia › Tema y colores, debajo de Modo, y con un tema claro dice cuánto se ve de verdad (el shell vela un tercio de lo elegido). En Umbriel mueve también la opacidad de todas las ventanas, escrita en `~/.config/umbriel/morgan-base.toml`. Ese archivo se carga antes que `user.toml`, así una regla propia para una app la sigue pisando; los juegos quedan opacos. En kitty mueve la transparencia del fondo, que deja el texto nítido: morgan la escribe en `~/.config/kitty/morgan-opacity.conf`, que se agrega al final de `kitty.conf` con `include morgan-opacity.conf`. `morgan` agrega el archivo a un cargador existente, y una regla general de `user.toml` que fije `opacity` le gana al control hasta que se la quite.
+
+Con un tema claro, el campo de la clave de la pantalla de bloqueo y del greeter es de papel, levantado del fondo por una sombra suave en vez del halo de color que lo hacía brillar; el reloj y la fecha, que flotan sobre el fondo de pantalla, van en tinta clara.
 
 Las notificaciones críticas que llegan sin ícono muestran un triángulo de advertencia.
 

@@ -37,6 +37,7 @@ mod gama;
 mod setup_umbriel;
 mod umbriel_cfg;
 mod umbriel_valores;
+mod terminal;
 mod icono;
 mod ical;
 mod idle;
@@ -188,9 +189,14 @@ fn main() -> ExitCode {
             greeter::iniciar(&config_path);
         }
         tema.al_asentar(|_, _, _| greeter::copiar());
-        // La opacidad de las ventanas de Umbriel sigue a la del shell, ya ajustada al modo.
-        crate::umbriel_cfg::poner_opacidad(tema.actual().1);
-        tema.al_asentar(|_, o, _| crate::umbriel_cfg::poner_opacidad(o));
+        // La opacidad de las ventanas de Umbriel y la del fondo de kitty siguen a la del shell,
+        // ya ajustada al modo.
+        let opacidad = |o: f64| {
+            crate::umbriel_cfg::poner_opacidad(o);
+            crate::terminal::poner_opacidad(o);
+        };
+        opacidad(tema.actual().1);
+        tema.al_asentar(move |_, o, _| opacidad(o));
         let compositor = Compositor::new();
         compositor.al_salidas(|_| greeter::copiar_tarde());
         // La escala y el tamaño de las salidas (`pixeles`) siguen a las que se conectan.
