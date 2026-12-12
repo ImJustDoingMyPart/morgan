@@ -248,7 +248,10 @@ fn curva_sale(f: f32) -> f32 {
 }
 
 pub struct Estado {
+    /// La de lo que va sobre el fondo de pantalla (reloj, fecha, rótulos): siempre de noche.
     pub paleta: Paleta,
+    /// Con un tema claro, la del tema tal cual: el campo es de papel.
+    pub papel: Option<Paleta>,
     pub estilo: Bloqueo,
     /// Lo de afuera del anillo de la caja: sigue a la sombra de las ventanas.
     pub borde: Borde,
@@ -287,10 +290,14 @@ pub struct Estado {
 }
 
 impl Estado {
-    pub fn new(paleta: Paleta, estilo: Bloqueo) -> Self {
-        let par = [paleta.primary, paleta.tertiary];
+    pub fn new(tema: Paleta, estilo: Bloqueo) -> Self {
+        let papel = crate::perfil::es_claro(&tema).then_some(tema);
+        let paleta = crate::perfil::de_noche(tema);
+        let campo = papel.unwrap_or(paleta);
+        let par = [campo.primary, campo.tertiary];
         Estado {
             paleta,
+            papel,
             estilo,
             borde: Borde::Sombra,
             modo: Modo::Normal,
@@ -537,9 +544,14 @@ impl Estado {
         entra * sale
     }
 
+    /// La paleta del campo: el papel del tema claro, o la de siempre.
+    pub fn de_campo(&self) -> Paleta {
+        self.papel.unwrap_or(self.paleta)
+    }
+
     /// El fallo manda sobre Bloq Mayús, y Bloq Mayús sobre la verificación.
     fn objetivo(&self) -> [Color; 2] {
-        let p = &self.paleta;
+        let p = &self.de_campo();
         match self.modo {
             Modo::Fallo(_) => [p.error, p.error],
             _ if self.mayus => [p.on_surface, p.on_surface],
