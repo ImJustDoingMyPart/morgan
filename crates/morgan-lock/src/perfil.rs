@@ -47,16 +47,22 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 pub fn paleta(ruta: &Path) -> Paleta {
-    de_noche(Paleta::desde_css(&std::fs::read_to_string(ruta).unwrap_or_default()))
+    Paleta::desde_css(&std::fs::read_to_string(ruta).unwrap_or_default())
 }
 
-/// El bloqueo no tiene papel debajo: flota sobre el fondo de pantalla oscurecido, así que su
-/// tinta tiene que ser clara en cualquier modo. Con un tema claro, la paleta se da vuelta (la
-/// tinta del tema pasa a ser el fondo y el papel, el texto) y los acentos se aclaran hasta
-/// leerse sobre la tinta. Con un tema oscuro no cambia nada.
+/// Un tema claro: el fondo con luminancia de 0,18 o más (la regla de todo morgan).
+pub fn es_claro(p: &Paleta) -> bool {
+    morgan_motor::color::luminancia(&p.surface) >= 0.18
+}
+
+/// El reloj y la fecha no tienen papel debajo: flotan sobre el fondo de pantalla oscurecido,
+/// así que su tinta tiene que ser clara en cualquier modo. Con un tema claro, la paleta se da
+/// vuelta (la tinta del tema pasa a ser el fondo y el papel, el texto) y los acentos se aclaran
+/// hasta leerse sobre la tinta. Con un tema oscuro no cambia nada. El campo de un tema claro
+/// sigue siendo de papel (`Estado::de_campo`).
 pub fn de_noche(p: Paleta) -> Paleta {
-    use morgan_motor::color::{BLANCO, Color, contraste, luminancia, mezclar};
-    if luminancia(&p.surface) < 0.18 {
+    use morgan_motor::color::{BLANCO, Color, contraste, mezclar};
+    if !es_claro(&p) {
         return p;
     }
     let (tinta, papel) = (p.on_surface, p.surface);

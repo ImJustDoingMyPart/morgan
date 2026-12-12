@@ -341,7 +341,7 @@ fn campo(
     escala: f32,
     t: i64,
 ) {
-    let p = e.paleta;
+    let p = e.de_campo();
     let par = e.anillo.valor(t);
     let estilo = e.estilo;
     let tr = if estilo.sacudida {
@@ -378,7 +378,7 @@ fn campo(
         tr,
         &p,
         &par,
-        e.borde,
+        if e.papel.is_some() { None } else { Some(e.borde) },
         alfa,
         extra,
         rot.hundido.as_ref(),
@@ -767,7 +767,7 @@ fn caja(
     tr: Affine,
     p: &Paleta,
     par: &[Color; 2],
-    borde: Borde,
+    borde: Option<Borde>,
     alfa: f32,
     extra: f32,
     hundido: Option<&(ImageData, ImageData)>,
@@ -777,6 +777,11 @@ fn caja(
     // Los dos bordes son los de los paneles agrandados en la misma proporción: la caja es más
     // grande, y su sombra negra va con blur 8 donde la de los paneles va con 6.
     let blur = 5.0 * ESCALA_BORDE + 8.0 * extra as f64;
+    let fuera = RoundedRect::new(0.0, 0.0, w, h, RADIO);
+    let Some(borde) = borde else {
+        papel(s, tr, p, par, alfa, blur, &fuera);
+        return;
+    };
     match borde {
         // El glow tenue de todo el shell, sin línea.
         Borde::Brillo => {
@@ -804,7 +809,6 @@ fn caja(
         }
     }
 
-    let fuera = RoundedRect::new(0.0, 0.0, w, h, RADIO);
     s.fill(
         Fill::NonZero,
         tr,
@@ -827,8 +831,29 @@ fn caja(
         s.draw_image(&ImageBrush::new(luz.clone()), en);
     }
 
-    // El borde: arriba e izquierda con el primer color, abajo y derecha con el segundo; se
-    // juntan en diagonal en las esquinas, como los bordes de GTK.
+    anillo_bicolor(s, tr, par, &fuera);
+}
+
+/// El campo de un tema claro: papel opaco, levantado del fondo por una sombra negra suave (un
+/// halo de color alrededor de una caja clara la hacía brillar como un tubo fluorescente) y el
+/// anillo con los acentos del tema, que se leen sobre el papel. El color asoma afuera solo en
+/// el destello del error y del acierto, como en `Borde::Sombra`.
+fn papel(s: &mut Scene, tr: Affine, p: &Paleta, par: &[Color; 2], alfa: f32, blur: f64, fuera: &RoundedRect) {
+    sombra(s, tr, [0.0, 0.0, 0.0, 0.35], 0.0, 2.0, 0.0, 10.0);
+    let destello = alfa - BRILLO;
+    if destello > 0.0 {
+        sombra(s, tr, con_alfa(&par[1], destello), 1.0, 1.0, 1.0, blur);
+        sombra(s, tr, con_alfa(&par[0], destello), -1.0, -1.0, 1.0, blur);
+    }
+    s.fill(Fill::NonZero, tr, pincel(&p.surface), None, fuera);
+    anillo_bicolor(s, tr, par, fuera);
+}
+
+/// El borde: arriba e izquierda con el primer color, abajo y derecha con el segundo; se juntan
+/// en diagonal en las esquinas, como los bordes de GTK.
+fn anillo_bicolor(s: &mut Scene, tr: Affine, par: &[Color; 2], fuera: &RoundedRect) {
+    let (w, h) = (ANCHO as f64, ALTO as f64);
+    let fuera = *fuera;
     let dentro = RoundedRect::new(BORDE, BORDE, w - BORDE, h - BORDE, RADIO - BORDE / 2.0);
     let mut anillo = BezPath::new();
     anillo.extend(vello::kurbo::Shape::path_elements(&fuera, 0.1));
@@ -905,7 +930,7 @@ fn onda(s: &mut Scene, tr: Affine, e: &Estado, t: i64, par: &[Color; 2]) {
     if vis < 0.01 {
         return;
     }
-    let p = &e.paleta;
+    let p = &e.de_campo();
     let (cx, cy) = (ANCHO / 2.0, ALTO / 2.0);
     let mitad = (ONDA_X1 - ONDA_X0) / 2.0;
     let reloj = seg(t) / LENTO_TECLA;
