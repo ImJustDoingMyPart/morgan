@@ -15,18 +15,21 @@ use morgan_idioma::trf;
 
 pub const ARCHIVO: &str = "morgan.toml"; // no-tr
 pub const USUARIO: &str = "user.toml"; // no-tr
+/// Lo de morgan que va antes que `user.toml`, para que el usuario lo pueda pisar.
+pub const BASE: &str = "morgan-base.toml"; // no-tr
 const PLANTILLA: &str = "/usr/share/umbriel/config.toml"; // no-tr
 
 /// El `config.toml` que escribe `morgan setup`: solo la lista, en orden.
 pub const CARGADOR: &str = concat!(
     "# Cargador: solo lista los archivos, en orden. Umbriel aplica los incluidos en el orden de la\n", // no-tr
     "# lista y el último que pone una clave gana (docs/user/configuration.md, «Include»):\n", // no-tr
+    "#   morgan-base.toml    lo de morgan que el usuario puede pisar: la opacidad de las ventanas.\n", // no-tr
     "#   morgan-atajos.toml  los atajos de ventanas de morgan, si se eligieron en morgan setup.\n", // no-tr
     "#   user.toml   la config escrita a mano; pisa a los atajos.\n", // no-tr
     "#   morgan.toml la escribe morgan: sus atajos, sus capas, el tema y lo cambiado desde su menú.\n", // no-tr
     "# Así morgan pisa solo lo que se cambió desde el menú, como morgan.lua en Hyprland.\n\n", // no-tr
     "[include.optional]\n", // no-tr
-    "files = [\"morgan-atajos.toml\", \"user.toml\", \"morgan.toml\"]\n", // no-tr
+    "files = [\"morgan-base.toml\", \"morgan-atajos.toml\", \"user.toml\", \"morgan.toml\"]\n", // no-tr
 );
 
 /// `Mod+Space` y `Super+space` son la misma.
@@ -85,6 +88,31 @@ pub fn con_atajos(texto: &str) -> Option<String> {
         return None;
     }
     Some(texto.replacen(&format!("\"{USUARIO}\""), &format!("{atajos}, \"{USUARIO}\""), 1)) // no-tr
+}
+
+/// Un cargador sin `morgan-base.toml`, con el archivo agregado primero en su lista; `None` si
+/// ya lo tiene o no es un cargador de morgan.
+pub fn con_base(texto: &str) -> Option<String> {
+    let base = format!("\"{BASE}\"");
+    // Un cargador al que se le sumó algo al final (el de la TV de Roberto) también cuenta:
+    // solo incluye, y entre lo que incluye está `morgan.toml`.
+    let solo_incluye = toml::from_str::<toml::Table>(texto).is_ok_and(|t| t.keys().all(|k| k == "include"));
+    if texto.contains(&base) || !solo_incluye || !texto.contains(&format!("\"{ARCHIVO}\"")) {
+        return None;
+    }
+    let mut hecho = false;
+    let lineas: Vec<String> = texto
+        .lines()
+        .map(|l| match l.trim_start().strip_prefix("files = [") { // no-tr
+            Some(resto) if !hecho => {
+                hecho = true;
+                let sep = if resto.trim_start().starts_with(']') { "" } else { ", " };
+                format!("files = [{base}{sep}{resto}") // no-tr
+            }
+            _ => l.to_owned(),
+        })
+        .collect();
+    hecho.then(|| lineas.join("\n") + if texto.ends_with('\n') { "\n" } else { "" })
 }
 
 /// Ya es el cargador: solo incluye, y `morgan.toml` va último.
@@ -197,6 +225,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn la_base_va_primera_en_el_cargador() {
+        let viejo = "# cargador\n[include.optional]\nfiles = [\"user.toml\", \"morgan.toml\", \"${XDG_RUNTIME_DIR}/umbriel-tv.toml\"]\n";
+        let nuevo = con_base(viejo).unwrap();
+        assert!(nuevo.contains("files = [\"morgan-base.toml\", \"user.toml\", \"morgan.toml\""), "{nuevo}");
+        assert!(nuevo.starts_with("# cargador\n") && nuevo.ends_with('\n'));
+        assert_eq!(con_base(&nuevo), None, "una sola vez");
+        assert!(CARGADOR.contains("[\"morgan-base.toml\", \"morgan-atajos.toml\""));
+        // Una config escrita a mano no es un cargador: no se toca.
+        assert_eq!(con_base("[general]\nxwayland = false\n"), None);
+    }
+
+    #[test]
     fn misma_tecla_con_otro_nombre() {
         assert_eq!(normalizar("Mod+Space"), normalizar("Super+space"));
         assert_eq!(normalizar("Shift+Mod+Q"), normalizar("Super+Shift+q"));
@@ -226,7 +266,7 @@ mod tests {
         let v: toml::Table = toml::from_str(CARGADOR).unwrap();
         assert_eq!(
             v["include"]["optional"]["files"].as_array().unwrap(),
-            &["morgan-atajos.toml", "user.toml", "morgan.toml"].map(toml::Value::from)
+            &["morgan-base.toml", "morgan-atajos.toml", "user.toml", "morgan.toml"].map(toml::Value::from)
         );
         // Un cargador anterior a los atajos los recibe antes que user.toml, y una sola vez.
         let viejo = "[include.optional]\nfiles = [\"user.toml\", \"morgan.toml\"]\n";

@@ -99,6 +99,8 @@
 # menu/arbol.rs: Shell
 "Opacidad" = "Opacity"
 "fondo de las superficies · {}" = "surface background · {}"
+"fondo del shell y de las ventanas · {}" = "shell and window background · {}"
+"{} · con un tema claro, {}" = "{} · with a light theme, {}"
 "Idioma" = "Language"
 "Esquina activa" = "Hot corner"
 "Dock" = "Dock"

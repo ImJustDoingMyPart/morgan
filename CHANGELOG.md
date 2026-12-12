@@ -16,6 +16,8 @@ Changing theme or wallpaper no longer swaps colors at once. The bar, dock, cente
 
 Appearance › Theme and colors starts with a Mode row, dark or light. The preset gallery shows only the themes of the current mode (Matugen is always there), and switching mode moves to the matching theme of the other mode, or to Matugen if the current one has none. The Variant row of the Matugen section is gone: its job is now the Mode row.
 
+Opacity moves from Shell to Appearance › Theme and colors, under Mode, and on a light theme it says how much actually shows (the shell veils a third of the chosen amount). On Umbriel it also sets the opacity of every window, written to `~/.config/umbriel/morgan-base.toml`. That file loads before `user.toml`, so a rule of your own for one app still overrides it; games stay opaque. `morgan` adds the file to an existing loader, and a catch-all rule in `user.toml` that sets `opacity` wins over the control until you remove it.
+
 Critical notifications that come without an icon now show a warning triangle.
 
 Thumbnails of wallpapers that were deleted, moved or renamed are removed from the cache when the wallpaper picker opens.

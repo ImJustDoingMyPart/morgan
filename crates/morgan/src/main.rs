@@ -188,6 +188,9 @@ fn main() -> ExitCode {
             greeter::iniciar(&config_path);
         }
         tema.al_asentar(|_, _, _| greeter::copiar());
+        // La opacidad de las ventanas de Umbriel sigue a la del shell, ya ajustada al modo.
+        crate::umbriel_cfg::poner_opacidad(tema.actual().1);
+        tema.al_asentar(|_, o, _| crate::umbriel_cfg::poner_opacidad(o));
         let compositor = Compositor::new();
         compositor.al_salidas(|_| greeter::copiar_tarde());
         // La escala y el tamaño de las salidas (`pixeles`) siguen a las que se conectan.

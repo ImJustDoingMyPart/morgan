@@ -640,22 +640,6 @@ pub fn pagina_fija(cat: Categoria, c: &Config, apps_historial: &[String]) -> Opt
         Categoria::Shell => vec![
             vec![
                 ajuste(
-                    tr!("Opacidad"),
-                    &trf!(
-                        "fondo de las superficies · {}",
-                        porcentaje(c.shell.opacidad)
-                    ),
-                    Control::Lista(
-                        OPACIDADES
-                            .iter()
-                            .map(|&v| {
-                                opcion(&porcentaje(v), "", Que::Config(Cambio::Opacidad(v)))
-                                    .activa((v - c.shell.opacidad).abs() < 0.001)
-                            })
-                            .collect(),
-                    ),
-                ),
-                ajuste(
                     tr!("Esquina activa"),
                     tr!("el mouse en la esquina superior izquierda abre la vista de ventanas"),
                     Control::Casilla {
@@ -802,6 +786,32 @@ fn modo_vigente(l: &Lecturas, c: &Config) -> bool {
         Some(t) if t.nombre != morgan_temas::MATUGEN => t.oscuro,
         _ => c.matugen.modo != "light",
     }
+}
+
+/// La opacidad del fondo de las superficies del shell y, en Umbriel, de las ventanas
+/// (`morgan-base.toml`). En un tema claro el shell vela menos (`tema::opacidad_efectiva`): se
+/// dice cuánto, porque es otro número que el elegido.
+fn opacidad(c: &Config, oscuro: bool, umbriel: bool) -> Fila {
+    let o = c.shell.opacidad;
+    let mut sub = if umbriel {
+        trf!("fondo del shell y de las ventanas · {}", porcentaje(o))
+    } else {
+        trf!("fondo de las superficies · {}", porcentaje(o))
+    };
+    let claro = crate::tema::opacidad_clara(o);
+    if !oscuro && (claro - o).abs() > 0.001 {
+        sub = trf!("{} · con un tema claro, {}", sub, porcentaje(claro));
+    }
+    ajuste(
+        tr!("Opacidad"),
+        &sub,
+        Control::Lista(
+            OPACIDADES
+                .iter()
+                .map(|&v| opcion(&porcentaje(v), "", Que::Config(Cambio::Opacidad(v))).activa((v - o).abs() < 0.001))
+                .collect(),
+        ),
+    )
 }
 
 /// El desenfoque lo lee el compositor (`lectura::desenfoque`).
@@ -968,7 +978,11 @@ pub fn apariencia(l: &Lecturas, c: &Config, desenfoque: Vec<Fila>) -> Vec<Seccio
     armar(
         Categoria::Apariencia,
         vec![
-            std::iter::once(modo).chain([galeria(temas)]).chain(matugen(c)).collect(),
+            [modo, opacidad(c, oscuro, morgan_ipc::compositor::actual() == morgan_ipc::compositor::Tipo::Umbriel)]
+                .into_iter()
+                .chain([galeria(temas)])
+                .chain(matugen(c))
+                .collect(),
             fondos,
             vec![
                 fuentes(
@@ -1878,18 +1892,19 @@ mod tests {
     #[test]
     fn lo_marcado_sale_de_la_config() {
         let mut c = Config::default();
-        let p = pagina_fija(Categoria::Shell, &c, &[]).unwrap();
-        assert_eq!(activas(lista(&p, 0, 0)), ["85 %"]);
+        let opacidad = |c: &Config| apariencia(&Lecturas::default(), c, vec![solo_hyprland("")]);
+        let p = opacidad(&c);
+        assert_eq!(activas(lista(&p, 0, 1)), ["85 %"]);
         c.shell.opacidad = 1.0;
         c.notificaciones.retencion_dias = 30;
-        let p = pagina_fija(Categoria::Shell, &c, &[]).unwrap();
-        assert_eq!(activas(lista(&p, 0, 0)), ["100 %"]);
+        let p = opacidad(&c);
+        assert_eq!(activas(lista(&p, 0, 1)), ["100 %"]);
         let p = pagina_fija(Categoria::Notificaciones, &c, &[]).unwrap();
         assert_eq!(activas(lista(&p, 0, 0)), ["30 días"]);
         // Una opacidad escrita a mano que no está en la lista no marca ninguna.
         c.shell.opacidad = 0.33;
-        let p = pagina_fija(Categoria::Shell, &c, &[]).unwrap();
-        assert!(activas(lista(&p, 0, 0)).is_empty());
+        let p = opacidad(&c);
+        assert!(activas(lista(&p, 0, 1)).is_empty());
     }
 
     #[test]
@@ -2099,7 +2114,7 @@ mod tests {
     }
 
     fn nombres_de_la_galeria(p: &[Seccion]) -> Vec<String> {
-        match &p[0].filas[1] {
+        match &p[0].filas[2] {
             Fila::Galeria { opciones, .. } => opciones.iter().map(|o| o.titulo.clone()).collect(),
             otra => panic!("{otra:?}"),
         }
@@ -2135,18 +2150,33 @@ mod tests {
     }
 
     #[test]
+    fn la_opacidad_dice_lo_que_se_ve_en_un_tema_claro() {
+        let mut c = Config::default();
+        c.shell.opacidad = 0.7;
+        let sub = |f: &Fila| match f {
+            Fila::Ajuste { sub, .. } => sub.clone(),
+            otra => panic!("{otra:?}"),
+        };
+        assert!(!sub(&opacidad(&c, true, false)).contains("claro"));
+        assert!(sub(&opacidad(&c, false, false)).ends_with("90 %"), "{}", sub(&opacidad(&c, false, false)));
+        assert!(sub(&opacidad(&c, true, true)).contains("ventanas"));
+        c.shell.opacidad = 1.0;
+        assert!(!sub(&opacidad(&c, false, false)).contains("claro"));
+    }
+
+    #[test]
     fn paleta_de_matugen() {
         let mut c = Config::default();
         let p = apariencia(&Lecturas::default(), &c, vec![solo_hyprland("")]);
-        // Tema y colores: el modo, la galería y la paleta y el contraste de matugen.
-        assert_eq!(p[0].filas.len(), 4);
+        // Tema y colores: el modo, la opacidad, la galería y la paleta y el contraste de matugen.
+        assert_eq!(p[0].filas.len(), 5);
         assert_eq!(activas(lista(&p, 0, 0)), ["Oscuro"]);
-        assert_eq!(activas(lista(&p, 0, 2)), ["Tonal · la de siempre"]);
+        assert_eq!(activas(lista(&p, 0, 3)), ["Tonal · la de siempre"]);
         Cambio::MatugenModo("light".into()).aplicar(&mut c);
         Cambio::MatugenContraste(0.5).aplicar(&mut c);
         let p = apariencia(&Lecturas::default(), &c, vec![solo_hyprland("")]);
         assert_eq!(activas(lista(&p, 0, 0)), ["Claro"]);
-        assert_eq!(activas(lista(&p, 0, 3)), ["alto"]);
+        assert_eq!(activas(lista(&p, 0, 4)), ["alto"]);
     }
 
     #[test]
@@ -2189,7 +2219,7 @@ mod tests {
             Fila::Galeria { opciones, .. } => opciones.clone(),
             otra => panic!("{otra:?}"),
         };
-        assert_eq!(activas(&galeria(0, 1)), ["Matugen"]);
+        assert_eq!(activas(&galeria(0, 2)), ["Matugen"]);
         assert_eq!(activas(lista(&p, 1, 2)), ["6 horas"]);
         let fuentes = galeria(2, 0);
         assert_eq!(activas(&fuentes), ["Inter"]);

@@ -302,10 +302,15 @@ fn mezclar_css(desde: &str, hasta: &str, e: f64) -> String {
 fn opacidad_efectiva(colores: &str, opacidad: f64) -> f64 {
     use morgan_motor::color::{Paleta, luminancia};
     if luminancia(&Paleta::desde_css(colores).surface) >= 0.18 {
-        1.0 - (1.0 - opacidad) / 3.0
+        opacidad_clara(opacidad)
     } else {
         opacidad
     }
+}
+
+/// La opacidad de un tema claro: un tercio del velo elegido.
+pub fn opacidad_clara(opacidad: f64) -> f64 {
+    1.0 - (1.0 - opacidad) / 3.0
 }
 
 fn monitor(path: &Path, inner: Weak<Inner>) -> Option<gio::FileMonitor> {

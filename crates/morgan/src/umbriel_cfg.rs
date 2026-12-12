@@ -403,6 +403,7 @@ pub async fn aplicar_con(
     if std::fs::read_to_string(&glsl_estela).ok().as_deref() != Some(estela) {
         escribir(&glsl_estela, estela)?;
     }
+    incluir_base(&destino)?;
     let nuevo = toml_con(c, con_grim, &colores_tema(), &menu);
     if std::fs::read_to_string(&destino).ok().as_deref() == Some(nuevo.as_str()) {
         return Ok(());
@@ -425,6 +426,42 @@ pub async fn aplicar_con(
     escribir(&destino, &nuevo)
 }
 
+/// `morgan-base.toml`: la opacidad de todas las ventanas es la de las superficies del shell,
+/// la que se ve (`tema::opacidad_efectiva`: en un tema claro vela un tercio de lo elegido), así
+/// un solo control (Apariencia › Opacidad) mueve las dos. La escribe el tema al asentarse, que
+/// es cuando cambia cualquiera de las dos cosas. Va antes que `user.toml`, así una regla del
+/// usuario para una app (kitty opaca, por ejemplo) la sigue pisando. Los juegos, opacos.
+pub fn poner_opacidad(opacidad: f64) {
+    if morgan_ipc::compositor::actual() != morgan_ipc::compositor::Tipo::Umbriel {
+        return;
+    }
+    let base = ruta().with_file_name(crate::setup_umbriel::BASE);
+    let texto = base_toml(opacidad);
+    if std::fs::read_to_string(&base).ok().as_deref() != Some(texto.as_str())
+        && let Err(e) = escribir(&base, &texto)
+    {
+        eprintln!("morgan: umbriel: {e}");
+    }
+}
+
+/// Un cargador anterior a `morgan-base.toml` lo recibe primero en su lista.
+fn incluir_base(destino: &Path) -> Result<(), String> {
+    let cargador = destino.with_file_name("config.toml");
+    if let Some(nuevo) = std::fs::read_to_string(&cargador).ok().as_deref().and_then(crate::setup_umbriel::con_base) {
+        escribir(&cargador, &nuevo)?;
+    }
+    Ok(())
+}
+
+fn base_toml(opacidad: f64) -> String {
+    format!(
+        "# Lo escribe morgan (Apariencia › Opacidad). Va antes que user.toml: una regla de ahí lo pisa.\n\n\
+         [[window_rule]]\nopacity = {:?}\n\n\
+         [[window_rule]]\nmatch.content_type = \"game\"\nopacity = 1.0\n",
+        (opacidad * 100.0).round() / 100.0
+    )
+}
+
 fn escribir(ruta: &Path, texto: &str) -> Result<(), String> {
     if let Some(dir) = ruta.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -438,6 +475,19 @@ fn escribir(ruta: &Path, texto: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_base_lleva_la_opacidad_del_shell() {
+        let t = base_toml(0.9);
+        let v: toml::Table = toml::from_str(&t).unwrap();
+        let reglas = v["window_rule"].as_array().unwrap();
+        assert_eq!(reglas[0]["opacity"].as_float(), Some(0.9));
+        assert!(reglas[0].get("match").is_none(), "todas las ventanas");
+        assert_eq!(reglas[1]["opacity"].as_float(), Some(1.0));
+        // Siempre con punto: un `1` suelto es un entero en TOML.
+        assert!(base_toml(1.0).contains("opacity = 1.0\n"));
+        assert!(base_toml(0.9166).contains("opacity = 0.92\n"));
+    }
 
     #[test]
     fn teclas_de_hyprland_a_umbriel() {
