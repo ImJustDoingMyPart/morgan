@@ -10,7 +10,7 @@ Temas claros. Ocho paletas claras oficiales se suman a los presets: Flexoki Ligh
 
 Con Matugen en modo claro, el blanco del tema deja de ser el blanco liso de Material: es un papel apenas teñido con el color del fondo de pantalla, así que cambia de un fondo a otro tanto como el oscuro. Los acentos que Matugen deja casi negros (con el tipo Contenido y un fondo de pantalla oscuro) se aclaran hasta leerse como acento y no como texto. Los íconos de Papirus y Tela-circle pasan a su variante clara con un tema claro.
 
-Con un tema claro, los colores de la terminal (rojo, verde, amarillo, azul, magenta y cian) se oscurecen, con el mismo matiz, hasta leerse sobre el papel como un acento (5,5:1). Con Matugen, el magenta y el cian salían casi del color del fondo, y varios temas claros oficiales traían colores de terminal pensados para fondos oscuros. El prompt de Starship y el resaltado de bat y yazi usan esos mismos colores.
+Con un tema claro, los colores de la terminal (rojo, verde, amarillo, azul, magenta y cian) se oscurecen, con el mismo matiz, hasta leerse sobre el papel como un acento (5,5:1). Con Matugen, el magenta y el cian salían casi del color del fondo, y varios temas claros oficiales traían colores de terminal pensados para fondos oscuros. El prompt de Starship, el resaltado de bat y yazi y los colores de los tipos de archivo de yazi usan esos mismos colores; los de yazi eran fijos, de Catppuccin Mocha, y no cambiaban con el tema.
 
 Brave y las demás apps que usan el tema GTK pasan a claro con un tema claro: si el tema GTK es un par `-a`/`-b` que importa un tema base con variante clara y oscura (como `adw-gtk3` y `adw-gtk3-dark`), morgan cambia la base según el modo.
 

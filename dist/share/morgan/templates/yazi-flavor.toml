@@ -59,8 +59,8 @@ progress_error = { fg = "{{colors.error.default.hex}}", bg = "{{colors.surface.d
 perm_type = { fg = "{{colors.secondary.default.hex}}" }
 perm_write = { fg = "{{colors.tertiary.default.hex}}" }
 perm_exec = { fg = "{{colors.error.default.hex}}" }
-perm_read = { fg = "{{colors.tertiary_container.default.hex}}" }
-perm_sep = { fg = "{{colors.primary_container.default.hex}}" }
+perm_read = { fg = "{{colors.tertiary.default.hex}}" }
+perm_sep = { fg = "{{colors.outline.default.hex}}" }
 
 # : ]]]
 
@@ -115,7 +115,7 @@ border = { fg = "{{colors.primary.default.hex}}", bg = "{{colors.on_primary.defa
 [tasks]
 border = { fg = "{{colors.primary.default.hex}}" }
 title = {}
-hovered = { fg = "{{colors.tertiary_container.default.hex}}", underline = true }
+hovered = { fg = "{{colors.tertiary.default.hex}}", underline = true }
 
 # : ]]]
 
@@ -170,17 +170,20 @@ title_error = { fg = "{{colors.error.default.hex}}" }
 [filetype]
 
 rules = [
+    # Los tipos de archivo van con los ANSI de la terminal, como el resaltado (tmtheme.xml):
+    # en un tema claro llevan el piso de contraste de los acentos.
+
     # Images
-    { mime = "image/*", fg = "#94e2d5" },
+    { mime = "image/*", fg = "{{colors.term6.default.hex}}" },
 
     # Media
-    { mime = "{audio,video}/*", fg = "#f9e2af" },
+    { mime = "{audio,video}/*", fg = "{{colors.term3.default.hex}}" },
 
     # Archives
-    { mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", fg = "#f5c2e7" },
+    { mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", fg = "{{colors.term5.default.hex}}" },
 
     # Documents
-    { mime = "application/{pdf,doc,rtf}", fg = "#a6e3a1" },
+    { mime = "application/{pdf,doc,rtf}", fg = "{{colors.term2.default.hex}}" },
 
     # Special files
     { mime = "*", is = "orphan", fg = "{{colors.on_error_container.default.hex}}", bg = "{{colors.error_container.default.hex}}" },
