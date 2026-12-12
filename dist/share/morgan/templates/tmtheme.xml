@@ -23,6 +23,10 @@
     verde    -> primary                        azul     -> secondary
     magenta  -> term5 (con piso en temas claros) cursor -> on_surface
 
+  Los colores que venian fijos de Catppuccin Mocha (comentarios, parametros, titulos de
+  markdown) tambien van con roles o con los ANSI: un color escrito a mano no sigue al tema
+  (lo controla morgan-temas, revision.rs).
+
   Sin placeholders dentro de este comentario: el motor de matugen no los distingue.
 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -56,13 +60,13 @@
           <key>accent</key>
           <string>{{colors.primary.default.hex}}</string>
           <key>selection</key>
-          <string>#9399b240</string>
+          <string>{{colors.surface_container_highest.default.hex}}</string>
           <key>activeGuide</key>
           <string>{{colors.surface_container_highest.default.hex}}</string>
           <key>findHighlight</key>
-          <string>#3e5767</string>
+          <string>{{colors.tertiary_container.default.hex}}</string>
           <key>gutterForeground</key>
-          <string>#7f849c</string>
+          <string>{{colors.outline.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -84,7 +88,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#9399b2</string>
+          <string>{{colors.outline.default.hex}}</string>
           <key>fontStyle</key>
           <string/>
         </dict>
@@ -97,7 +101,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#9399b2</string>
+          <string>{{colors.outline.default.hex}}</string>
           <key>fontStyle</key>
           <string>italic</string>
         </dict>
@@ -251,7 +255,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
           <key>fontStyle</key>
           <string>italic</string>
         </dict>
@@ -295,7 +299,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -493,7 +497,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -504,7 +508,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -717,7 +721,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -761,7 +765,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#f2cdcd</string>
+          <string>{{colors.term13.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -783,7 +787,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#f2cdcd</string>
+          <string>{{colors.term13.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -897,7 +901,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -919,7 +923,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
           <key>fontStyle</key>
           <string/>
         </dict>
@@ -1053,7 +1057,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1075,7 +1079,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1086,7 +1090,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#f2cdcd</string>
+          <string>{{colors.term13.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1166,7 +1170,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#74c7ec</string>
+          <string>{{colors.term4.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1175,7 +1179,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#b4befe</string>
+          <string>{{colors.term12.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1206,7 +1210,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#a6adc8</string>
+          <string>{{colors.on_surface_variant.default.hex}}</string>
           <key>fontStyle</key>
           <string>strikethrough</string>
         </dict>
@@ -1230,7 +1234,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#b4befe</string>
+          <string>{{colors.term12.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1252,7 +1256,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1263,7 +1267,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#9399b2</string>
+          <string>{{colors.outline.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1342,7 +1346,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#b4befe</string>
+          <string>{{colors.term12.default.hex}}</string>
           <key>fontStyle</key>
           <string/>
         </dict>
@@ -1379,7 +1383,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1401,7 +1405,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1434,7 +1438,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
           <key>fontStyle</key>
           <string>italic</string>
         </dict>
@@ -1482,7 +1486,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1561,7 +1565,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
           <key>fontStyle</key>
           <string>italic</string>
         </dict>
@@ -1898,7 +1902,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#89dceb</string>
+          <string>{{colors.term6.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -1920,7 +1924,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#eba0ac</string>
+          <string>{{colors.term9.default.hex}}</string>
         </dict>
       </dict>
       <dict>
@@ -2065,7 +2069,7 @@
         <key>settings</key>
         <dict>
           <key>foreground</key>
-          <string>#9399b2</string>
+          <string>{{colors.outline.default.hex}}</string>
         </dict>
       </dict>
       <dict>

@@ -1105,3 +1105,7 @@
 "La red «{}» pide la contraseña de tu cuenta para conectarse." = "The network “{}” asks for your account's password to connect."
 "La red «{}» pide su contraseña para conectarse." = "The network “{}” asks for its password to connect."
 "NetworkManager la guarda en el perfil de la red" = "NetworkManager saves it in the network's profile"
+"{}: {} es claro también en un tema claro" = "{}: {} is light in a light theme too"
+"{}: {} es un fondo, no un color de texto" = "{}: {} is a background, not a text color"
+"{}: #{} está escrito a mano y no sigue al tema" = "{}: #{} is hard-coded and does not follow the theme"
+"{}: puede no leerse con un tema claro (línea {}; {} en total)" = "{}: may be hard to read with a light theme (line {}; {} in total)"

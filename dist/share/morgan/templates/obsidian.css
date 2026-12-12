@@ -1,4 +1,6 @@
 /*
+ * morgan: modos-aparte (el bloque claro usa las variantes .light; ver revision.rs)
+ *
  * Plantilla del motor de temas de morgan: un snippet de color para Obsidian, sobre su tema
  * por defecto. Los vaults son de cada uno, así que va en ~/.config/morgan/temas.toml
  * (Obsidian no sigue symlinks: se copia):

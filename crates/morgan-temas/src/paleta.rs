@@ -467,9 +467,14 @@ fn poner_papel(colores: &mut serde_json::Map<String, Value>) {
     }
     let Some(partida) = hex(colores, "source_color") else { return };
     let [f0, f1, f, f2, f3, f4] = papel_para(&partida);
-    let acentos: Vec<(&str, String)> = ["primary", "secondary", "tertiary", "surface_tint"]
+    // Los acentos casi negros se aclaran y los pálidos se oscurecen: quedan entre el piso de
+    // los curados claros (`PISO_ACENTO`, sobre el papel y el contenedor) y el techo.
+    let acentos: Vec<(&str, String)> = ["primary", "secondary", "tertiary", "surface_tint", "error"]
         .into_iter()
-        .filter_map(|rol| Some((rol, levantar_acento(&hex(colores, rol)?, &f2))))
+        .filter_map(|rol| {
+            let col = levantar_acento(&hex(colores, rol)?, &f2);
+            Some((rol, oscurecer(&col, &[&f, &f2], PISO_ACENTO)))
+        })
         .collect();
     let mut poner = |rol: &str, color: &str| {
         if let Some(r) = colores.get_mut(rol).and_then(Value::as_object_mut) {
@@ -593,6 +598,27 @@ terminal = [
         }
         let oscuro = json_matugen(volcado("#1a1110")).unwrap();
         assert_eq!(oscuro["colors"]["term5"]["default"]["color"], "#ffb59a");
+    }
+
+    #[test]
+    fn un_acento_palido_de_matugen_claro_se_oscurece() {
+        let rol = |c: &str| json!({ "default": { "color": c }, "light": { "color": c }, "dark": { "color": c } });
+        let mut c: serde_json::Map<String, Value> = TERM_MATUGEN.iter().map(|r| (r.to_string(), rol("#84523e"))).collect();
+        for r in ["background", "surface", "surface_container"] {
+            c.insert(r.into(), rol("#fbeae4"));
+        }
+        c.insert("source_color".into(), rol("#9b3e17"));
+        c.insert("primary".into(), rol("#e8a080"));
+        c.insert("tertiary".into(), rol("#5c3424"));
+        let v = json_matugen(json!({ "colors": c })).unwrap();
+        let col = |r: &str| v["colors"][r]["default"]["color"].as_str().unwrap().to_owned();
+        for fondo in ["surface", "surface_container"] {
+            for r in ["primary", "tertiary", "error"] {
+                assert!(contraste(&col(r), &col(fondo)) >= PISO_ACENTO, "{r} sobre {fondo}");
+            }
+        }
+        // Uno que ya se leía queda como estaba.
+        assert_eq!(col("tertiary"), "#5c3424");
     }
 
     #[test]

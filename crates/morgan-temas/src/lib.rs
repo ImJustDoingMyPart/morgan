@@ -25,6 +25,7 @@ extern crate morgan_idioma;
 mod integraciones;
 pub mod paleta;
 mod render;
+pub mod revision;
 
 use std::collections::BTreeSet;
 use std::io;
@@ -234,7 +235,30 @@ pub fn aplicar(r: &Rutas, tema: &str, imagen: Option<&Path>) -> Result<Informe, 
         inf.avisos.push(e);
     }
     integraciones::esquema(r, oscuro, &mut inf);
+    if !oscuro {
+        revisar_propias(r, &plantillas, &mut inf);
+    }
     Ok(inf)
+}
+
+/// Con un tema claro, las plantillas del usuario que escriben con un color que no tiene piso
+/// (`revision.rs`): las del paquete las controla un test; las propias, este aviso.
+fn revisar_propias(r: &Rutas, plantillas: &std::collections::BTreeMap<String, PathBuf>, inf: &mut Informe) {
+    let propias = r.fuentes("templates").swap_remove(0);
+    for ruta in plantillas.values() {
+        if !ruta.starts_with(&propias) {
+            continue;
+        }
+        let problemas = std::fs::read_to_string(ruta).map(|t| revision::problemas(&t)).unwrap_or_default();
+        if let Some(primero) = problemas.first() {
+            inf.avisos.push(trf!(
+                "{}: puede no leerse con un tema claro (línea {}; {} en total)",
+                ruta.display(),
+                primero,
+                problemas.len()
+            ));
+        }
+    }
 }
 
 pub fn recargar(r: &Rutas) -> Result<Informe, String> {
