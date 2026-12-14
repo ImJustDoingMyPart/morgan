@@ -31,6 +31,7 @@ mod energia;
 mod escucha;
 mod fondos;
 mod greeter;
+mod hilos;
 mod hypr_cfg;
 mod compositor;
 mod gama;

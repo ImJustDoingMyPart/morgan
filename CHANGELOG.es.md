@@ -4,6 +4,8 @@
 
 ## Sin publicar
 
+Corregido: si se caía la parte de morgan que dibuja la barra, el dock, los avisos en pantalla o el launcher y el centro de control, morgan seguía andando sin ella y `morganctl` contestaba que todo bien. Ahora se cierra y systemd lo reinicia. Tras cinco caídas en un minuto queda como fallado.
+
 Corregido: Matugen ignoraba el Tipo, el Modo y el Contraste elegidos en Apariencia, así que siempre salía oscuro y tonal. Ahora lee `type`, `mode` y `contrast` de `config.toml`, y Matugen en modo claro funciona.
 
 Temas claros. Ocho paletas claras oficiales se suman a los presets: Flexoki Light, Gruvbox Material Light, Everforest Light, Solarized Light, Kanagawa Lotus, Rosé Pine Dawn, Catppuccin Latte y Tokyo Night Day, más un morgan claro. Sus colores son los de sus autores, oscurecidos solo donde no llegaban a la legibilidad de los temas oscuros (texto 7:1, texto secundario 5:1, acentos 5,5:1 contra el fondo). Con un tema claro, las superficies además son menos translúcidas, así que el papel ya no se vuelve gris sobre un fondo de pantalla oscuro.

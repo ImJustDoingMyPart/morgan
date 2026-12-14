@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+Fixed: if the part of morgan that draws the bar, the dock, the on-screen notices or the launcher and control center crashed, morgan kept running without it and `morganctl` still reported success. It now exits and systemd restarts it. After five failures in a minute it is left as failed.
+
 Fixed: Matugen ignored the Type, Mode and Contrast set in Appearance, so it always came out dark and tonal. It now reads `type`, `mode` and `contrast` from `config.toml`, and Matugen in light mode works.
 
 Light themes. Eight official light palettes join the presets: Flexoki Light, Gruvbox Material Light, Everforest Light, Solarized Light, Kanagawa Lotus, Rosé Pine Dawn, Catppuccin Latte and Tokyo Night Day, plus a light morgan. Their colors are the authors', darkened only where they fell short of the reading contrast of the dark themes (text 7:1, secondary text 5:1, accents 5.5:1 against the background). Surfaces are also less translucent on a light theme, so the paper no longer turns gray over a dark wallpaper.

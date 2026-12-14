@@ -49,6 +49,7 @@ pub fn lanzar(paleta: Paleta, opacidad: f32, borde: Borde) -> Sender<Orden> {
     let lanzado = std::thread::Builder::new()
         .name("morgan-osd".into())
         .spawn(move || {
+            let _guardia = crate::hilos::Guardia("osd");
             if let Err(e) = correr(rx, paleta, opacidad, borde) {
                 eprintln!("morgan: osd: {e}");
             }
@@ -142,7 +143,7 @@ fn correr(
         .map_err(|e| e.to_string())?;
     bucle
         .run(None, &mut h, |h| h.pintar())
-        .map_err(|e| e.to_string())
+        .map_err(|e| crate::hilos::caido("osd", e))
 }
 
 impl Hilo {

@@ -6,6 +6,10 @@
 Description=morgan (shell de escritorio)
 PartOf=graphical-session.target
 After=graphical-session.target
+# morgan sale con error si se le cae un hilo que dibuja. Si vuelve a caer cada vez (la placa de
+# video rota), al quinto intento del minuto queda como fallado en vez de reiniciarse sin fin.
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple

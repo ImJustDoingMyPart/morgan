@@ -118,6 +118,7 @@ pub fn lanzar(a: Arranque) -> (Sender<Orden>, async_channel::Receiver<Evento>) {
     let lanzado = std::thread::Builder::new()
         .name("morgan-dock".into())
         .spawn(move || {
+            let _guardia = crate::hilos::Guardia("dock");
             if let Err(e) = correr(rx, etx, a) {
                 eprintln!("morgan: dock: {e}");
             }
@@ -326,7 +327,7 @@ fn correr(
     h.sincronizar();
     bucle
         .run(None, &mut h, |h| h.pintar())
-        .map_err(|e| e.to_string())
+        .map_err(|e| crate::hilos::caido("dock", e))
 }
 
 impl Hilo {

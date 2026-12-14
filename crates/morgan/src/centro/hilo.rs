@@ -147,6 +147,7 @@ pub fn lanzar(
     let lanzado = std::thread::Builder::new()
         .name("morgan-centro".into())
         .spawn(move || {
+            let _guardia = crate::hilos::Guardia("centro");
             if let Err(e) = correr(rx, etx, paleta, opacidad, borde) {
                 eprintln!("morgan: centro: {e}");
             }
@@ -430,7 +431,7 @@ fn correr(
         .map_err(|e| e.to_string())?;
     bucle
         .run(None, &mut h, |h| h.pintar())
-        .map_err(|e| e.to_string())
+        .map_err(|e| crate::hilos::caido("centro", e))
 }
 
 impl Hilo {
