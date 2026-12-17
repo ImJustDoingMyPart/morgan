@@ -22,6 +22,31 @@ dir="${XDG_CACHE_HOME:-$HOME/.cache}/morgan/cuotas"
 mkdir -p "$dir"
 
 cuota=$(jq -c "$filtro // null" <<<"$input" 2>/dev/null || echo null)
+
+# Cada sesión abierta de Claude Code repite en su status line la cuota de su última respuesta,
+# y con `refreshInterval` lo hace cada pocos segundos: con varias sesiones, la guardada saltaba
+# entre lo que vio cada una. Dentro de una misma ventana (mismo `resets_at`, con un margen) el
+# uso solo sube, así que manda el más alto; una ventana que se renovó manda sobre la anterior.
+# Si lo que llega no cambia nada, no se escribe y la hora observada sigue siendo la del dato.
+if [[ $1 == claude && $cuota != null && -s $dir/claude.json ]]; then
+    cuota=$(jq -c --argjson nueva "$cuota" '
+        def gana($a; $b):  # ¿la ventana $a reemplaza a la guardada $b?
+            if ($b | type) != "object" then true
+            elif ($a | type) != "object" then false
+            else (($a.resets_at // 0) - ($b.resets_at // 0)) as $d
+                | if $d > 600 then true elif $d < -600 then false
+                  else ($a.used_percentage // -1) >= ($b.used_percentage // -1) end
+            end;
+        (.cuota // {}) as $vieja
+        | [$nueva, $vieja | keys[]] | unique
+        | map(. as $k
+              | if gana($nueva[$k]; $vieja[$k])
+                then {($k): $nueva[$k], nueva: ($nueva[$k] != $vieja[$k])}
+                else {($k): $vieja[$k]} end)
+        | if any(.nueva) then map(del(.nueva)) | add else null end
+    ' "$dir/claude.json" 2>/dev/null || echo "$cuota")
+fi
+
 if [[ $cuota != null ]]; then
     tmp=$(mktemp "$dir/.$1.XXXXXX")
     jq -nc --argjson o "$(date +%s)" --argjson c "$cuota" '{observada: $o, cuota: $c}' >"$tmp"
