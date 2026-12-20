@@ -15,9 +15,10 @@
 #   - instala las unidades de systemd --user y la activación por D-Bus de las
 #     notificaciones (en ~/.local/share, que se busca antes que la de los paquetes);
 #   - instala el servicio PAM de morgan-lock en /etc/pam.d (pide sudo);
-#   - corre `morgan setup`: agrega `pcall(require, "morgan")` al final de
-#     ~/.config/hypr/hyprland.lua, habilita morgan.service, ofrece parar lo que compite con
-#     morgan e instalar lo recomendado y, si no hay otro servidor de notificaciones, lo arranca.
+#   - corre `morgan setup`: en Umbriel prepara ~/.config/umbriel/config.toml; en Hyprland agrega
+#     `pcall(require, "morgan")` al final de ~/.config/hypr/hyprland.lua. En los dos habilita
+#     morgan.service, ofrece parar lo que compite con morgan e instalar lo recomendado y, si no
+#     hay otro servidor de notificaciones, lo arranca.
 set -euo pipefail
 
 raiz=$(cd "$(dirname "$0")" && pwd)
@@ -94,13 +95,16 @@ revisar_dependencias() {
     [[ -f /usr/share/hyprland-protocols/protocols/hyprland-toplevel-export-v1.xml ]] ||
         error "faltan los protocolos de Hyprland para compilar (paquete hyprland-protocols)"
 
-    command -v Hyprland >/dev/null || error "falta Hyprland"
-    local v
-    v=$(Hyprland --version 2>/dev/null | sed -n 's/^Hyprland \([0-9]*\.[0-9]*\).*/\1/p' | head -1)
-    if [[ -n $v ]] && ! printf '0.56\n%s\n' "$v" | sort -V -C; then
-        error "morgan necesita Hyprland 0.56 o más nuevo (hay $v)"
+    # Hace falta un compositor: Umbriel, o Hyprland 0.56 o más nuevo con la config en Lua.
+    if ! command -v umbriel >/dev/null; then
+        command -v Hyprland >/dev/null || error "falta un compositor: Umbriel (el de morgan) o Hyprland"
+        local v
+        v=$(Hyprland --version 2>/dev/null | sed -n 's/^Hyprland \([0-9]*\.[0-9]*\).*/\1/p' | head -1)
+        if [[ -n $v ]] && ! printf '0.56\n%s\n' "$v" | sort -V -C; then
+            error "morgan necesita Hyprland 0.56 o más nuevo (hay $v)"
+        fi
+        [[ -f $hypr ]] || error "morgan necesita la config de Hyprland en Lua ($hypr)"
     fi
-    [[ -f $hypr ]] || error "morgan necesita la config de Hyprland en Lua ($hypr)"
 
     fc-list 2>/dev/null | grep -qi "JetBrainsMono Nerd Font" ||
         aviso "falta la fuente JetBrainsMono Nerd Font: sin ella los íconos de morgan salen como cuadros vacíos (Arch: sudo pacman -S ttf-jetbrains-mono-nerd)"

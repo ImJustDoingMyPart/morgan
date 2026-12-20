@@ -2,16 +2,16 @@
 
 **English** · [Español](README.es.md)
 
-A desktop shell for [Hyprland](https://hyprland.org), written in Rust and drawn by its own engine (vello on wgpu): bar,
+A desktop shell for [Umbriel](https://github.com/noctalia-dev/umbriel), written in Rust and drawn by its own engine (vello on wgpu): bar,
 control center, notifications, launcher, OSD, lock screen and idle, in one process that
-shares one look.
+shares one look. It also runs on [Hyprland](https://hyprland.org) (see [Requirements](#requirements)).
 
 https://github.com/user-attachments/assets/2c7eb327-ed32-4eef-89ac-40cdce4034c0
 
 ## Why morgan
 
 I built morgan for my own desktop, after living with the two usual ways of putting one
-together on Hyprland:
+together on a Wayland desktop:
 
 - **Complete shells**, like Noctalia and DankMaterialShell. They look great and do a lot,
   but the look and the behavior are theirs: going past the options they expose meant
@@ -47,7 +47,7 @@ here is what you want, welcome.
 - **Notifications**: a full freedesktop notification server, with do-not-disturb and a
   game mode that keeps quiet while you play.
 - **Launcher**: apps, symbols and emoji, clipboard history, calculator and your keybinds.
-- **System menu**: settings for morgan and for Hyprland itself (appearance, input,
+- **System menu**: settings for morgan and for the compositor itself, Umbriel or Hyprland (appearance, input,
   keybinds, date and time…), written back to your config. It's also where you create your
   own keybinds (to open an app or run a command) and per-app rules (workspace, floating,
   size, opacity).
@@ -59,7 +59,7 @@ here is what you want, welcome.
   **wallpaper picker**; a **calendar** that reads your iCal URLs.
 - **Themes**: nine built-in palettes (morgan, Catppuccin, Dracula, Everforest, Gruvbox, Kanagawa,
   Nord, Rosé Pine, Tokyo Night…) or colors taken from your wallpaper, applied to morgan and,
-  if you choose, to Hyprland, GTK, kitty, btop and more.
+  if you choose, to Umbriel, Hyprland, GTK, kitty, btop and more.
 - **Password prompts** for administrator actions: morgan is your polkit agent, so it
   replaces hyprpolkitagent.
 - **English and Spanish**, following your locale.
@@ -114,9 +114,8 @@ holds, never past the edge of the screen, and scrolls inside when it has to.
 ## Requirements
 
 - **Arch Linux** or a derivative (other distros: build from source with `install.sh`).
-- **Hyprland 0.56 or newer, with its config in Lua** (`~/.config/hypr/hyprland.lua`).
-  morgan does not work with a `hyprland.conf`. It also runs on
-  [Umbriel](https://github.com/noctalia-dev/umbriel), experimentally for now.
+- **[Umbriel](https://github.com/noctalia-dev/umbriel)**, the compositor morgan is developed and tested on.
+- Or **Hyprland 0.56 or newer, with its config in Lua** (`~/.config/hypr/hyprland.lua`; morgan does not work with a `hyprland.conf`). The Hyprland support is still in the code and covered by its tests, but it isn't run day to day: expect gaps, and patches are welcome.
 - glib 2.84 or newer.
 - A GPU with a working Vulkan driver (Mesa's `vulkan-radeon` or `vulkan-intel`, or NVIDIA's):
   morgan draws everything on the GPU.
@@ -127,7 +126,7 @@ holds, never past the edge of the screen, and scrolls inside when it has to.
 morgan doesn't reinvent what other programs already do well: it drives them and gives them
 one face. Everything below is optional: morgan runs without it, and the part that needs it
 is missing. **These are the programs it was built and tested with.** Using an alternative
-usually works for the basics, but expect gaps or bugs there. If you're new to Hyprland, this
+usually works for the basics, but expect gaps or bugs there. If you're new to Wayland, this
 list is also a good set of tools to start from.
 
 **System services**, which most Arch setups already have:
@@ -168,7 +167,7 @@ Your own themes go in `~/.config/morgan/themes/<name>/palette.toml`, your own te
 `~/.config/morgan/templates/`, and extra apps in `~/.config/morgan/themes.toml`. Games
 launched from Steam turn on game mode by themselves.
 
-For your own Hyprland rules, morgan's layers are `morgan-bar`, `morgan-center`,
+For your own layer rules, morgan's layers are `morgan-bar`, `morgan-center`,
 `morgan-calendar`, `morgan-tray`, `morgan-notifications`, `morgan-osd`, `morgan-launcher`,
 `morgan-calculator`, `morgan-menu`, `morgan-wallpapers`, `morgan-windows` and `morgan-corner`
 (an invisible pixel, the hot corner's).
@@ -184,7 +183,7 @@ with your session**:
 
 | If you use… | What to do |
 |---|---|
-| Another shell: **Noctalia (v4 or v5), DankMaterialShell, Caelestia, HyprPanel**, or any Quickshell, AGS or eww setup | Remove the line that starts it from your Hyprland config, or disable its systemd unit (`systemctl --user disable --now <unit>`). |
+| Another shell: **Noctalia (v4 or v5), DankMaterialShell, Caelestia, HyprPanel**, or any Quickshell, AGS or eww setup | Remove the line that starts it from your Umbriel or Hyprland config, or disable its systemd unit (`systemctl --user disable --now <unit>`). |
 | A bar: **Waybar** | Same. |
 | A notification daemon: **swaync, mako, dunst** | Same. Only one program can own notifications. |
 | An OSD: **SwayOSD** | Same. |
@@ -223,19 +222,19 @@ cd morgan
 ./install.sh          # --help for options
 ```
 
-Then, **once per user, from inside Hyprland**:
+Then, **once per user, from inside Umbriel or Hyprland**:
 
 ```sh
 morgan setup
 ```
 
-It adds one line to the end of `~/.config/hypr/hyprland.lua`, enables the user service, offers to stop whatever competes with morgan, to install what's recommended and to write [morgan's window shortcuts](#window-shortcuts), and starts it. It shows the list and asks before touching anything, and `morgan setup --dry-run` shows what it would do without doing it.
+In Umbriel it turns `~/.config/umbriel/config.toml` into a loader that includes your `user.toml` first and morgan's file after it (a config you already had moves to `user.toml`). In Hyprland it adds one line to the end of `~/.config/hypr/hyprland.lua`. In both it enables the user service, offers to stop whatever competes with morgan, to install what's recommended and to write [morgan's window shortcuts](#window-shortcuts), and starts it. It shows the list and asks before touching anything, and `morgan setup --dry-run` shows what it would do without doing it.
 
 What's recommended is whatever is missing from [What morgan is built around](#what-morgan-is-built-around), plus bluez and power-profiles-daemon when they apply. They're installed with pacman, except `papirus-folders`, which is in the AUR and goes through yay or paru. Switching what manages your network, audio or power is never done on its own. If it finds iwd, PulseAudio or TLP, for example, it writes out the steps to move to NetworkManager, PipeWire or power-profiles-daemon.
 
 ### Window shortcuts
 
-`morgan setup` also offers the window shortcuts morgan was built with, for Hyprland (`~/.config/hypr/morgan-atajos.lua`) and for Umbriel (`~/.config/umbriel/morgan-atajos.toml`). Both come from one table, so the two compositors get the same keys. They're separate files you can edit, written once and never rewritten, and `morgan setup --dry-run` shows them before they exist. Keys you already use stay yours: Hyprland skips the ones your config already binds, and Umbriel loads your `user.toml` after them. In Hyprland they set the layout to scrolling, which they assume.
+`morgan setup` also offers the window shortcuts morgan was built with, for Umbriel (`~/.config/umbriel/morgan-atajos.toml`) and for Hyprland (`~/.config/hypr/morgan-atajos.lua`). Both come from one table, so the two compositors get the same keys. They're separate files you can edit, written once and never rewritten, and `morgan setup --dry-run` shows them before they exist. Keys you already use stay yours: Umbriel loads your `user.toml` after them, and Hyprland skips the ones your config already binds. In Hyprland they set the layout to scrolling, which they assume.
 
 | Keys | |
 |---|---|

@@ -2,16 +2,16 @@
 
 [English](README.md) · **Español**
 
-Un shell de escritorio para [Hyprland](https://hyprland.org), escrito en Rust y dibujado por su propio motor (vello sobre wgpu):
+Un shell de escritorio para [Umbriel](https://github.com/noctalia-dev/umbriel), escrito en Rust y dibujado por su propio motor (vello sobre wgpu):
 barra, centro de control, notificaciones, launcher, OSD, pantalla de bloqueo e idle, en un
-solo proceso y con un mismo aspecto.
+solo proceso y con un mismo aspecto. También corre en [Hyprland](https://hyprland.org) (ver [Requisitos](#requisitos)).
 
 https://github.com/user-attachments/assets/2c7eb327-ed32-4eef-89ac-40cdce4034c0
 
 ## Por qué morgan
 
 Armé morgan para mi propio escritorio, después de vivir con las dos formas habituales de
-armar uno en Hyprland:
+armar uno en un escritorio Wayland:
 
 - **Los shells completos**, como Noctalia y DankMaterialShell. Se ven muy bien y hacen
   mucho, pero el aspecto y el comportamiento son los suyos: ir más allá de las opciones que
@@ -48,7 +48,7 @@ lo que ves acá es lo que querés, bienvenido.
   y un modo juego que hace silencio mientras se juega.
 - **Launcher**: aplicaciones, símbolos y emoji, historial del portapapeles, calculadora y
   los atajos de teclado.
-- **Menú de sistema**: los ajustes de morgan y de Hyprland mismo (apariencia, entrada,
+- **Menú de sistema**: los ajustes de morgan y del compositor mismo, Umbriel o Hyprland (apariencia, entrada,
   atajos, fecha y hora…), escritos en la config. Ahí también se crean atajos propios (para
   abrir una app o correr un comando) y reglas por app (workspace, flotante, tamaño,
   opacidad).
@@ -61,7 +61,7 @@ lo que ves acá es lo que querés, bienvenido.
   **selector de fondos**; un **calendario** que lee las URL iCal de cada uno.
 - **Temas**: nueve paletas incluidas (morgan, Catppuccin, Dracula, Everforest, Gruvbox,
   Kanagawa, Nord, Rosé Pine, Tokyo Night) o los colores del fondo de pantalla, aplicados a
-  morgan y, si se elige, a Hyprland, GTK, kitty, btop y más.
+  morgan y, si se elige, a Umbriel, Hyprland, GTK, kitty, btop y más.
 - **Pedidos de clave** para las acciones de administrador: morgan es el agente de polkit,
   así que reemplaza a hyprpolkitagent.
 - **Inglés y castellano**, según el idioma del sistema.
@@ -119,9 +119,8 @@ más allá del borde de la pantalla, y si no entra se desplaza por dentro.
 
 - **Arch Linux** o una derivada (en otras distros, compilar desde el código con
   `install.sh`).
-- **Hyprland 0.56 o más nuevo, con la config en Lua** (`~/.config/hypr/hyprland.lua`).
-  morgan no funciona con un `hyprland.conf`. También corre en
-  [Umbriel](https://github.com/noctalia-dev/umbriel), por ahora de forma experimental.
+- **[Umbriel](https://github.com/noctalia-dev/umbriel)**, el compositor con el que se desarrolla y se prueba morgan.
+- O **Hyprland 0.56 o más nuevo, con la config en Lua** (`~/.config/hypr/hyprland.lua`; morgan no funciona con un `hyprland.conf`). El soporte de Hyprland sigue en el código y lo cubren sus tests, pero no se usa a diario: puede haber faltantes, y se aceptan parches.
 - glib 2.84 o más nuevo.
 - Una GPU con un driver de Vulkan que funcione (`vulkan-radeon` o `vulkan-intel` de Mesa, o el
   de NVIDIA): morgan dibuja todo en la GPU.
@@ -132,7 +131,7 @@ más allá del borde de la pantalla, y si no entra se desplaza por dentro.
 morgan no reinventa lo que otros programas ya hacen bien: los maneja y les da una sola cara.
 Todo lo que sigue es opcional: morgan funciona sin eso, y la parte que lo necesita falta.
 **Son los programas con los que se construyó y se probó.** Con una alternativa lo básico
-suele andar, pero ahí puede haber faltantes o errores. Para quien recién llega a Hyprland,
+suele andar, pero ahí puede haber faltantes o errores. Para quien recién llega a Wayland,
 la lista es además un buen punto de partida.
 
 **Servicios del sistema**, que la mayoría de las instalaciones de Arch ya tienen:
@@ -173,7 +172,7 @@ propios van en `~/.config/morgan/themes/<nombre>/palette.toml`, las plantillas p
 `~/.config/morgan/templates/` y otras apps en `~/.config/morgan/themes.toml`. Los juegos
 lanzados desde Steam prenden el modo juego solos.
 
-Para reglas de Hyprland propias, las capas de morgan son `morgan-bar`, `morgan-center`,
+Para reglas de capas propias, las capas de morgan son `morgan-bar`, `morgan-center`,
 `morgan-calendar`, `morgan-tray`, `morgan-notifications`, `morgan-osd`, `morgan-launcher`,
 `morgan-calculator`, `morgan-menu`, `morgan-wallpapers`, `morgan-windows` y `morgan-corner`
 (un píxel invisible, el de la esquina activa).
@@ -189,7 +188,7 @@ que se bloquea dos veces.
 
 | Si se usa… | Qué hacer |
 |---|---|
-| Otro shell: **Noctalia (v4 o v5), DankMaterialShell, Caelestia, HyprPanel**, o cualquier armado con Quickshell, AGS o eww | Sacar la línea que lo arranca de la config de Hyprland, o deshabilitar su unidad de systemd (`systemctl --user disable --now <unidad>`). |
+| Otro shell: **Noctalia (v4 o v5), DankMaterialShell, Caelestia, HyprPanel**, o cualquier armado con Quickshell, AGS o eww | Sacar la línea que lo arranca de la config de Umbriel o de Hyprland, o deshabilitar su unidad de systemd (`systemctl --user disable --now <unidad>`). |
 | Una barra: **Waybar** | Lo mismo. |
 | Un servidor de notificaciones: **swaync, mako, dunst** | Lo mismo. Las notificaciones solo pueden ser de un programa. |
 | Un OSD: **SwayOSD** | Lo mismo. |
@@ -229,19 +228,19 @@ cd morgan
 ./install.sh          # --help para ver las opciones
 ```
 
-Después, **una vez por usuario y desde Hyprland**:
+Después, **una vez por usuario y desde Umbriel o Hyprland**:
 
 ```sh
 morgan setup
 ```
 
-Agrega una línea al final de `~/.config/hypr/hyprland.lua`, habilita el servicio del usuario, ofrece parar lo que compite con morgan, instalar lo recomendado y escribir los [atajos de ventanas de morgan](#atajos-de-ventanas), y lo arranca. Antes de tocar nada muestra la lista y pregunta, y `morgan setup --seco` muestra lo que haría sin hacer nada.
+En Umbriel convierte `~/.config/umbriel/config.toml` en un cargador que incluye primero tu `user.toml` y después el archivo de morgan (una config que ya tenías pasa a `user.toml`). En Hyprland agrega una línea al final de `~/.config/hypr/hyprland.lua`. En los dos habilita el servicio del usuario, ofrece parar lo que compite con morgan, instalar lo recomendado y escribir los [atajos de ventanas de morgan](#atajos-de-ventanas), y lo arranca. Antes de tocar nada muestra la lista y pregunta, y `morgan setup --seco` muestra lo que haría sin hacer nada.
 
 Lo recomendado son los programas de [Sobre qué está hecho](#sobre-qué-está-hecho) que falten, más bluez y power-profiles-daemon cuando corresponde. Se instalan con pacman, salvo `papirus-folders`, que está en el AUR y va con yay o paru. Cambiar quién maneja la red, el audio o la energía no lo hace solo. Si encuentra iwd, PulseAudio o TLP, por ejemplo, escribe los pasos para pasar a NetworkManager, PipeWire o power-profiles-daemon.
 
 ### Atajos de ventanas
 
-`morgan setup` también ofrece los atajos de ventanas con los que se armó morgan, para Hyprland (`~/.config/hypr/morgan-atajos.lua`) y para Umbriel (`~/.config/umbriel/morgan-atajos.toml`). Los dos salen de una misma tabla, así que los compositores reciben las mismas teclas. Son archivos aparte que se pueden editar, se escriben una vez y no se reescriben, y `morgan setup --seco` los muestra antes de que existan. Las teclas que ya usás siguen siendo tuyas: Hyprland deja afuera las que tu config ya tiene y Umbriel carga tu `user.toml` después. En Hyprland dejan el layout en scrolling, que es el que suponen.
+`morgan setup` también ofrece los atajos de ventanas con los que se armó morgan, para Umbriel (`~/.config/umbriel/morgan-atajos.toml`) y para Hyprland (`~/.config/hypr/morgan-atajos.lua`). Los dos salen de una misma tabla, así que los compositores reciben las mismas teclas. Son archivos aparte que se pueden editar, se escriben una vez y no se reescriben, y `morgan setup --seco` los muestra antes de que existan. Las teclas que ya usás siguen siendo tuyas: Umbriel carga tu `user.toml` después, y Hyprland deja afuera las que tu config ya tiene. En Hyprland dejan el layout en scrolling, que es el que suponen.
 
 | Teclas | |
 |---|---|
