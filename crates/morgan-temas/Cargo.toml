@@ -6,6 +6,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+morgan-color.workspace = true
 morgan-idioma.workspace = true
 morgan-ipc.workspace = true
 toml.workspace = true

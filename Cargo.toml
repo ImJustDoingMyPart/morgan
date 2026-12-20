@@ -11,6 +11,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 morgan-ipc = { path = "crates/morgan-ipc" }
 morgan-idioma = { path = "crates/morgan-idioma" }
+morgan-color = { path = "crates/morgan-color" }
 morgan-temas = { path = "crates/morgan-temas" }
 morgan-motor = { path = "crates/morgan-motor" }
 smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop"] }

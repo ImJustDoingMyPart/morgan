@@ -113,12 +113,12 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
     let contenedor = c("bg2")?;
     // Solo un tema claro se corrige; los oscuros quedan con los valores de su autor.
     let piso = |col: String, minimo: f64| {
-        if clara { oscurecer(&col, &[&f, &contenedor], minimo) } else { col }
+        if clara { oscurecer(&col, &[&f, &contenedor], minimo, 0.0) } else { col }
     };
     let tx = piso(c("text")?, PISO_TEXTO);
     let texto2 = piso(c("text2")?, PISO_TEXTO_SECUNDARIO);
     let apagado = piso(c("muted")?, PISO_APAGADO);
-    let borde = if clara { oscurecer(&c("bg4")?, &[&f], PISO_BORDE) } else { c("bg4")? };
+    let borde = if clara { oscurecer(&c("bg4")?, &[&f], PISO_BORDE, 0.0) } else { c("bg4")? };
     let (bg3, bg4) = (c("bg3")?, c("bg4")?);
     let (tenue, brillante) = if clara { (bg3.as_str(), f0.as_str()) } else { (f0.as_str(), bg4.as_str()) };
     let primario = c("primary")?;
@@ -163,6 +163,9 @@ pub fn roles_curado(texto: &str) -> Result<BTreeMap<String, String>, String> {
     ] {
         let col = piso(col, PISO_ACENTO);
         poner(rol, &col);
+        if rol != "error" {
+            poner(&format!("{rol}_grafico"), &grafico(&col, &f, clara, 0.0));
+        }
         poner(&format!("on_{rol}"), &f0);
         poner(&format!("{rol}_container"), &mezcla(&col, &f, 0.35));
         poner(&format!("on_{rol}_container"), &mezcla(&col, &tx, 0.5));
@@ -222,6 +225,9 @@ const PISO_TEXTO: f64 = 7.0;
 const PISO_TEXTO_SECUNDARIO: f64 = 5.0;
 const PISO_ACENTO: f64 = 5.5;
 const PISO_APAGADO: f64 = 3.0;
+/// Lo que se mira y no se lee (el borde con foco, la estela del cursor): WCAG pide 3:1 para
+/// elementos gráficos; 3,5 deja margen. Con 5,5 un acento cálido de un tema claro queda marrón.
+const PISO_GRAFICO: f64 = 3.5;
 const PISO_BORDE: f64 = 1.5;
 
 /// Los ANSI con tinte: rojo, verde, amarillo, azul, magenta y cian, normales y brillantes. El
@@ -234,46 +240,30 @@ const ANSI_CON_TINTE: [usize; 12] = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14];
 /// seleccionado con ellos, el texto casi no se veía.
 fn ansi_legible(col: &str, fondos: &[String]) -> String {
     let fondos: Vec<&str> = fondos.iter().map(String::as_str).collect();
-    oscurecer(col, &fondos, PISO_ACENTO)
+    oscurecer(col, &fondos, PISO_ACENTO, 0.0)
 }
 
-/// `col`, o su versión más oscura (mismo matiz y misma saturación, menos luminosidad) que llega
-/// a `minimo`:1 contra todos los `fondos`. Los valores del autor de cada tema claro (Everforest,
-/// Solarized, Tokyo Night Day, Rosé Pine Dawn…) quedan por debajo de los pisos de arriba; el
-/// `palette.toml` conserva el original. Mezclarlos con la tinta los dejaba todos del mismo gris.
-fn oscurecer(col: &str, fondos: &[&str], minimo: f64) -> String {
-    let (h, s, l) = a_hsl(col);
-    std::iter::once(col.to_owned())
-        .chain((1..=100).map(|k| de_hsl(h, s, l * (1.0 - f64::from(k) / 100.0))))
-        .find(|m| fondos.iter().all(|f| contraste(m, f) >= minimo))
-        .unwrap_or_else(|| "#000000".to_owned())
+/// El acento para lo gráfico (`<rol>_grafico`): en un tema claro, el color más claro del mismo
+/// matiz y croma que todavía contrasta `PISO_GRAFICO`:1 con el fondo; `col` tal cual si no.
+fn grafico(col: &str, fondo: &str, clara: bool, croma_min: f64) -> String {
+    if !clara {
+        return col.to_owned();
+    }
+    let rgb = |h: &str| morgan_color::desde_hex(h).unwrap_or_default();
+    morgan_color::a_hex(morgan_color::acento_grafico(rgb(col), &[rgb(fondo)], PISO_GRAFICO, croma_min))
 }
 
-/// `#rrggbb` a matiz (0 a 360), saturación y luminosidad (0 a 1) de HSL.
-fn a_hsl(hex: &str) -> (f64, f64, f64) {
-    let [r, g, b] = rgb(hex).unwrap_or_default().map(|v| f64::from(v) / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let (m, _) = matiz_y_saturacion(hex);
-    let l = (max + min) / 2.0;
-    let d = max - min;
-    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
-    (m, s, l)
-}
-
-fn de_hsl(h: f64, s: f64, l: f64) -> String {
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
-    let (r, g, b) = match (h / 60.0) as u32 % 6 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = l - c / 2.0;
-    let byte = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b))
+/// `col`, o su versión más oscura (mismo matiz y, como mínimo, el mismo croma en OKLCH) que
+/// llega a `minimo`:1 contra todos los `fondos`. Los valores del autor de cada tema claro
+/// (Everforest, Solarized, Tokyo Night Day, Rosé Pine Dawn…) quedan por debajo de los pisos de
+/// arriba; el `palette.toml` conserva el original. Mezclarlos con la tinta los dejaba todos del
+/// mismo gris, y bajar la luminosidad en HSL les sacaba croma. `croma_min` avivia un acento
+/// apagado (los de Matugen); con 0 solo se evita perder el del autor.
+fn oscurecer(col: &str, fondos: &[&str], minimo: f64, croma_min: f64) -> String {
+    let rgb = |h: &str| morgan_color::desde_hex(h).unwrap_or_default();
+    let fondos: Vec<_> = fondos.iter().map(|f| rgb(f)).collect();
+    let n = morgan_color::ajustar_acento(rgb(col), &fondos, minimo, croma_min, morgan_color::Sentido::Oscurecer);
+    if n == rgb(col) { col.to_owned() } else { morgan_color::a_hex(n) }
 }
 
 pub fn json_curado(roles: &BTreeMap<String, String>) -> Value {
@@ -294,6 +284,7 @@ pub fn json_matugen(mut volcado: Value) -> Result<Value, String> {
         .ok_or(tr!("el volcado de matugen no trae `colors`"))?;
     // Primero el papel: los ANSI copian los fondos y acentos ya corregidos.
     poner_papel(colores);
+    poner_graficos(colores);
     for (i, rol) in TERM_MATUGEN.iter().enumerate() {
         let v = colores
             .get(*rol)
@@ -303,6 +294,25 @@ pub fn json_matugen(mut volcado: Value) -> Result<Value, String> {
     }
     ansi_de_papel(colores);
     Ok(volcado)
+}
+
+/// Agrega `primary_grafico`, `secondary_grafico` y `tertiary_grafico` (ver `grafico`). En un
+/// tema oscuro son los acentos tal cual: así las plantillas los pueden pedir siempre.
+fn poner_graficos(colores: &mut serde_json::Map<String, Value>) {
+    let hex = |colores: &serde_json::Map<String, Value>, rol: &str| {
+        colores.get(rol)?.pointer("/default/color")?.as_str().map(str::to_owned)
+    };
+    let Some(fondo) = hex(colores, "surface") else { return };
+    let clara = luminancia(&fondo) >= 0.18;
+    for rol in ["primary", "secondary", "tertiary"] {
+        let Some(col) = hex(colores, rol) else { continue };
+        let nuevo = grafico(&col, &fondo, clara, CROMA_MINIMO_MATUGEN);
+        let oscuro = colores.get(rol).and_then(|r| r.get("dark")).cloned().unwrap_or_else(|| json!({ "color": col }));
+        colores.insert(
+            format!("{rol}_grafico"),
+            json!({ "default": { "color": nuevo }, "light": { "color": nuevo }, "dark": oscuro }),
+        );
+    }
 }
 
 /// Con un tema claro, los ANSI con tinte de Matugen pasan por `ansi_legible`.
@@ -327,24 +337,6 @@ fn ansi_de_papel(colores: &mut serde_json::Map<String, Value>) {
             }
         }
     }
-}
-
-/// Matiz (0 a 360) y saturación (0 a 1) de un `#rrggbb`.
-fn matiz_y_saturacion(hex: &str) -> (f64, f64) {
-    let [r, g, b] = rgb(hex).unwrap_or_default().map(|v| f64::from(v) / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let d = max - min;
-    if d == 0.0 {
-        return (0.0, 0.0);
-    }
-    let h = if max == r {
-        ((g - b) / d).rem_euclid(6.0)
-    } else if max == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    (h * 60.0, d / max)
 }
 
 /// La escalera de luminosidad (OKLCH) de los seis fondos de un tema claro, de `bg0` a `bg4`, y
@@ -375,6 +367,11 @@ pub fn papel_para(color_de_partida: &str) -> [String; 6] {
     std::array::from_fn(|i| de_oklch(PAPEL_L[i], base * PAPEL_CROMA[i], h))
 }
 
+/// El croma (OKLCH) mínimo de los acentos de Matugen en un tema claro. `scheme-tonal-spot` los da
+/// con 0,065 a 0,092 a luminosidad 0,46 a 0,48, que se ven marrones; los oscuros curados andan
+/// entre 0,05 y 0,15 pero a luminosidad 0,7 a 0,9, donde el mismo croma se ve limpio.
+const CROMA_MINIMO_MATUGEN: f64 = 0.10;
+
 /// Un acento que contrasta más que esto contra el contenedor ya se lee como tinta: con
 /// `scheme-content` y un wallpaper oscuro, matugen da acentos casi negros (`#0b3f22`, `#411f03`).
 /// Es el contraste más alto de los acentos de los temas oscuros curados.
@@ -401,57 +398,14 @@ fn levantar_acento(col: &str, contenedor: &str) -> String {
     de_oklch(lo, c, h)
 }
 
-fn lineal(v: u8) -> f64 {
-    let c = f64::from(v) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 /// `#rrggbb` a OKLCH: luminosidad (0 a 1), croma y matiz (0 a 360).
 fn a_oklch(hex: &str) -> (f64, f64, f64) {
-    let [r, g, b] = rgb(hex).unwrap_or_default().map(lineal);
-    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
-    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
-    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
-    let ll = 0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s;
-    let a = 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s;
-    let bb = 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s;
-    (ll, a.hypot(bb), bb.atan2(a).to_degrees().rem_euclid(360.0))
+    morgan_color::a_oklch(morgan_color::desde_hex(hex).unwrap_or_default())
 }
 
 /// OKLCH a `#rrggbb`. Fuera de la gama sRGB se baja el croma hasta entrar: el matiz se conserva.
 fn de_oklch(l: f64, c: f64, h: f64) -> String {
-    let canales = |c: f64| {
-        let (a, b) = (c * h.to_radians().cos(), c * h.to_radians().sin());
-        let l_ = (l + 0.396_337_777_4 * a + 0.215_803_757_3 * b).powi(3);
-        let m_ = (l - 0.105_561_345_8 * a - 0.063_854_172_8 * b).powi(3);
-        let s_ = (l - 0.089_484_177_5 * a - 1.291_485_548 * b).powi(3);
-        [
-            4.076_741_662_1 * l_ - 3.307_711_591_3 * m_ + 0.230_969_929_2 * s_,
-            -1.268_438_004_6 * l_ + 2.609_757_401_1 * m_ - 0.341_319_396_5 * s_,
-            -0.004_196_086_3 * l_ - 0.703_418_614_7 * m_ + 1.707_614_701 * s_,
-        ]
-    };
-    let dentro = |v: &[f64; 3]| v.iter().all(|x| (-0.0005..=1.0005).contains(x));
-    let mut c = c;
-    let mut v = canales(c);
-    while !dentro(&v) && c > 0.0 {
-        c = (c - 0.002).max(0.0);
-        v = canales(c);
-    }
-    let byte = |x: f64| {
-        let x = x.clamp(0.0, 1.0);
-        let g = if x <= 0.003_130_8 {
-            12.92 * x
-        } else {
-            1.055 * x.powf(1.0 / 2.4) - 0.055
-        };
-        (g * 255.0).round() as u8
-    };
-    format!("#{:02x}{:02x}{:02x}", byte(v[0]), byte(v[1]), byte(v[2]))
+    morgan_color::a_hex(morgan_color::de_oklch(l, c, h))
 }
 
 /// En un tema de matugen claro, cambia el blanco liso de Material por el papel teñido con el
@@ -473,7 +427,7 @@ fn poner_papel(colores: &mut serde_json::Map<String, Value>) {
         .into_iter()
         .filter_map(|rol| {
             let col = levantar_acento(&hex(colores, rol)?, &f2);
-            Some((rol, oscurecer(&col, &[&f, &f2], PISO_ACENTO)))
+            Some((rol, oscurecer(&col, &[&f, &f2], PISO_ACENTO, CROMA_MINIMO_MATUGEN)))
         })
         .collect();
     let mut poner = |rol: &str, color: &str| {
@@ -559,7 +513,7 @@ terminal = [
         assert_eq!(r["on_surface_variant"], "#aeb5c3");
         assert_eq!(r["primary_container"], "#4e6572");
         assert_eq!(r["inverse_primary"], "#5b7a88");
-        assert_eq!(r.len(), 69);
+        assert_eq!(r.len(), 72);
     }
 
     #[test]
@@ -617,8 +571,82 @@ terminal = [
                 assert!(contraste(&col(r), &col(fondo)) >= PISO_ACENTO, "{r} sobre {fondo}");
             }
         }
-        // Uno que ya se leía queda como estaba.
-        assert_eq!(col("tertiary"), "#5c3424");
+        // Uno que ya se leía conserva el matiz y se aviva hasta el piso de croma (o lo que la
+        // gama sRGB deje a esa luminosidad).
+        let (l, c, h) = a_oklch(&col("tertiary"));
+        assert!(diferencia_de_matiz(h, a_oklch("#5c3424").2) < 3.0, "{}", col("tertiary"));
+        let tope = a_oklch(&de_oklch(l, CROMA_MINIMO_MATUGEN, h)).1;
+        assert!(c >= tope - 0.006, "{}: croma {c:.3}, piso {tope:.3}", col("tertiary"));
+    }
+
+    #[test]
+    fn los_acentos_de_matugen_claro_no_quedan_apagados() {
+        let rol = |c: &str| json!({ "default": { "color": c }, "light": { "color": c }, "dark": { "color": c } });
+        // Los acentos de `scheme-tonal-spot` de un wallpaper cálido, medidos en el tema activo.
+        for (primary, tertiary) in [("#894640", "#6b562c"), ("#4a6741", "#7a4f6d"), ("#3b5f8a", "#6b5a2e")] {
+            let mut c: serde_json::Map<String, Value> = TERM_MATUGEN.iter().map(|r| (r.to_string(), rol("#84523e"))).collect();
+            for r in ["background", "surface", "surface_container"] {
+                c.insert(r.into(), rol("#fceae7"));
+            }
+            c.insert("source_color".into(), rol("#9b3e17"));
+            c.insert("primary".into(), rol(primary));
+            c.insert("tertiary".into(), rol(tertiary));
+            let v = json_matugen(json!({ "colors": c })).unwrap();
+            for (r, orig) in [("primary", primary), ("tertiary", tertiary)] {
+                let nuevo = v["colors"][r]["default"]["color"].as_str().unwrap();
+                let (l, cr, h) = a_oklch(nuevo);
+                let tope = a_oklch(&de_oklch(l, 0.10, h)).1;
+                assert!(cr >= tope - 0.006, "{r} {orig} -> {nuevo}: croma {cr:.3}, piso {tope:.3}");
+                assert!(diferencia_de_matiz(h, a_oklch(orig).2) < 3.0, "{r} {orig} -> {nuevo}");
+            }
+        }
+    }
+
+    #[test]
+    fn los_acentos_graficos_son_mas_claros_y_vivos_que_los_de_texto() {
+        // Un tema claro curado: el gráfico llega a 3,5:1 sin pasarse mucho, con el mismo matiz.
+        for (nombre, _, r) in curados() {
+            for rol in ["primary", "secondary", "tertiary"] {
+                let g = &r[&format!("{rol}_grafico")];
+                if es_oscura(&r) {
+                    assert_eq!(g, &r[rol], "{nombre}: {rol} en un tema oscuro queda igual");
+                    continue;
+                }
+                let k = contraste(g, &r["surface"]);
+                assert!((PISO_GRAFICO..PISO_GRAFICO + 0.15).contains(&k), "{nombre}: {rol}_grafico da {k:.2}");
+                let ((l0, c0, h0), (l1, c1, h1)) = (a_oklch(&r[rol]), a_oklch(g));
+                assert!(l1 > l0, "{nombre}: {rol}_grafico no es más claro");
+                assert!(diferencia_de_matiz(h0, h1) < 4.0, "{nombre}: {rol} cambia de matiz");
+                let tope = a_oklch(&de_oklch(l1, c0, h1)).1;
+                assert!(c1 >= tope - 0.006, "{nombre}: {rol}_grafico pierde croma ({c0:.3} a {c1:.3})");
+            }
+        }
+    }
+
+    #[test]
+    fn matugen_trae_los_acentos_graficos_en_claro_y_en_oscuro() {
+        let rol = |c: &str| json!({ "default": { "color": c }, "light": { "color": c }, "dark": { "color": "#111111" } });
+        let volcado = |fondo: &str| {
+            let mut c: serde_json::Map<String, Value> = TERM_MATUGEN.iter().map(|r| (r.to_string(), rol("#222222"))).collect();
+            for r in ["background", "surface", "surface_container", "outline_variant"] {
+                c.insert(r.to_owned(), rol(fondo));
+            }
+            c.insert("source_color".into(), rol("#9b3e17"));
+            for (r, v) in [("primary", "#894640"), ("secondary", "#775651"), ("tertiary", "#6b562c")] {
+                c.insert(r.into(), rol(v));
+            }
+            json!({ "colors": c })
+        };
+        let claro = json_matugen(volcado("#fbeae4")).unwrap();
+        let f = claro["colors"]["surface"]["default"]["color"].as_str().unwrap().to_owned();
+        for r in ["primary", "secondary", "tertiary"] {
+            let g = claro["colors"][format!("{r}_grafico")]["default"]["color"].as_str().unwrap();
+            let k = contraste(g, &f);
+            assert!((PISO_GRAFICO..PISO_GRAFICO + 0.15).contains(&k), "{r}: {k:.2}");
+            assert_ne!(g, claro["colors"][r]["default"]["color"].as_str().unwrap());
+        }
+        let oscuro = json_matugen(volcado("#1a1110")).unwrap();
+        assert_eq!(oscuro["colors"]["primary_grafico"]["default"], oscuro["colors"]["primary"]["default"]);
     }
 
     #[test]
@@ -645,14 +673,12 @@ terminal = [
     }
 
     #[test]
-    fn oscurecer_conserva_el_matiz() {
-        let c = oscurecer("#268bd2", &["#eee8d5"], 4.5);
+    fn oscurecer_conserva_el_matiz_y_el_croma() {
+        let c = oscurecer("#268bd2", &["#eee8d5"], 4.5, 0.0);
         assert_ne!(c, "#268bd2");
-        let (antes, despues) = (a_hsl("#268bd2"), a_hsl(&c));
-        assert!((antes.0 - despues.0).abs() < 4.0, "{c}");
-        assert_eq!(oscurecer("#1f1f1f", &["#fdf6e3"], 4.5), "#1f1f1f");
-        // Ida y vuelta por HSL sin pérdida visible.
-        assert_eq!(de_hsl(a_hsl("#907aa9").0, a_hsl("#907aa9").1, a_hsl("#907aa9").2), "#907aa9");
+        let (antes, despues) = (a_oklch("#268bd2"), a_oklch(&c));
+        assert!(diferencia_de_matiz(antes.2, despues.2) < 3.0, "{c}");
+        assert_eq!(oscurecer("#1f1f1f", &["#fdf6e3"], 4.5, 0.0), "#1f1f1f");
     }
 
     #[test]
@@ -682,6 +708,25 @@ terminal = [
             assert!(borde >= PISO_BORDE, "{nombre}: el borde da {borde:.2}");
         }
         assert!(claros >= 9, "faltan temas claros: {claros}");
+    }
+
+    #[test]
+    fn un_tema_claro_no_pierde_croma_al_oscurecerse() {
+        let mut vistos = 0;
+        for (nombre, p, r) in curados() {
+            if es_oscura(&r) {
+                continue;
+            }
+            for (rol, origen) in [("primary", "primary"), ("secondary", "secondary"), ("tertiary", "tertiary"), ("error", "red")] {
+                let (_, c0, _) = a_oklch(p[origen].as_str().unwrap());
+                let (l, c1, h) = a_oklch(&r[rol]);
+                // Lo que la gama sRGB deja a esa luminosidad: más no se le puede pedir.
+                let tope = a_oklch(&de_oklch(l, c0, h)).1;
+                assert!(c1 >= tope - 0.006, "{nombre}: {rol} pasó de croma {c0:.3} a {c1:.3} (tope {tope:.3})");
+                vistos += 1;
+            }
+        }
+        assert!(vistos >= 36, "{vistos}");
     }
 
     #[test]

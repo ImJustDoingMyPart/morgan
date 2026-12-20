@@ -22,4 +22,5 @@ toml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
+morgan-color.workspace = true
 morgan-motor.workspace = true

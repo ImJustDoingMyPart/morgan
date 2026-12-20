@@ -61,16 +61,18 @@ pub fn es_claro(p: &Paleta) -> bool {
 /// hasta leerse sobre la tinta. Con un tema oscuro no cambia nada. El campo de un tema claro
 /// sigue siendo de papel (`Estado::de_campo`).
 pub fn de_noche(p: Paleta) -> Paleta {
-    use morgan_motor::color::{BLANCO, Color, contraste, mezclar};
+    use morgan_color::{Sentido, ajustar_acento};
+    use morgan_motor::color::{Color, mezclar};
     if !es_claro(&p) {
         return p;
     }
     let (tinta, papel) = (p.on_surface, p.surface);
+    // Misma regla que los temas claros (`morgan-color`): mismo matiz y el croma del tema, solo
+    // sube la luminosidad hasta leerse sobre la tinta. Mezclar con blanco los dejaba pastel.
     let aclarar = |c: Color, minimo: f32| {
-        (0..=50)
-            .map(|k| mezclar(&c, &BLANCO, k as f32 / 50.0))
-            .find(|m| contraste(m, &tinta) >= minimo)
-            .unwrap_or(BLANCO)
+        let a = |c: Color| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])];
+        let n = ajustar_acento(a(c), &[a(tinta)], f64::from(minimo), 0.0, Sentido::Aclarar);
+        [n[0] as f32, n[1] as f32, n[2] as f32, 1.0]
     };
     Paleta {
         primary: aclarar(p.primary, PISO_ACENTO),
@@ -223,5 +225,23 @@ mod tests {
         // Uno oscuro queda como está.
         let oscuro = Paleta::desde_css("@define-color surface #1e1e2e;\n@define-color on_surface #cdd6f4;\n");
         assert_eq!(de_noche(oscuro), oscuro);
+    }
+
+    /// Aclarar no destiñe: el acento conserva su matiz y su croma (no se mezcla con blanco).
+    #[test]
+    fn de_noche_conserva_el_croma_y_el_matiz() {
+        let claro = Paleta::desde_css(
+            "@define-color surface #fceae7;\n@define-color on_surface #231918;\n\
+             @define-color primary #894640;\n@define-color tertiary #6b562c;\n\
+             @define-color error #af1818;\n",
+        );
+        let n = de_noche(claro);
+        let oklch = |c: [f32; 4]| morgan_color::a_oklch([c[0], c[1], c[2]].map(f64::from));
+        for (nombre, antes, ahora) in [("primary", claro.primary, n.primary), ("tertiary", claro.tertiary, n.tertiary)] {
+            let ((_, c0, h0), (_, c1, h1)) = (oklch(antes), oklch(ahora));
+            let d = (h0 - h1).abs() % 360.0;
+            assert!(d.min(360.0 - d) < 4.0, "{nombre}: matiz {h0:.0} a {h1:.0}");
+            assert!(c1 >= c0 * 0.9, "{nombre}: croma {c0:.3} a {c1:.3}");
+        }
     }
 }

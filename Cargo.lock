@@ -1578,6 +1578,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "morgan-color"
+version = "0.3.7"
+
+[[package]]
 name = "morgan-idioma"
 version = "0.3.7"
 dependencies = [
@@ -1601,6 +1605,7 @@ dependencies = [
  "async-channel",
  "futures-lite",
  "libc",
+ "morgan-color",
  "morgan-idioma",
  "morgan-ipc",
  "morgan-motor",
@@ -1634,6 +1639,7 @@ name = "morgan-temas"
 version = "0.3.7"
 dependencies = [
  "libc",
+ "morgan-color",
  "morgan-idioma",
  "morgan-ipc",
  "serde",
