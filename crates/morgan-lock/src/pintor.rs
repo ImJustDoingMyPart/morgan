@@ -161,16 +161,11 @@ impl Pintor {
                 let _ = listo.send(());
             }
             Orden::Cambio(c) => {
-                // Lo que cambia sin animar: hay que pedir un cuadro igual.
-                let reloj = matches!(
-                    c,
-                    Cambio::Reloj { .. } | Cambio::Aviso(_) | Cambio::Sesion { .. }
-                );
+                // Cada cambio pide un cuadro: tipear, borrar o cambiar de sesión no animan
+                // nada por sí solos (el modelo queda quieto), pero hay que dibujarlos.
                 self.estado.aplicar(c);
-                if reloj {
-                    for s in &mut self.salidas {
-                        s.sucio = true;
-                    }
+                for s in &mut self.salidas {
+                    s.sucio = true;
                 }
             }
             Orden::Fin => self.fin.stop(),
