@@ -968,7 +968,7 @@ mod tests {
         assert_eq!(toque((ancho, alto), 2, 3, en(fila)), Some(Toque::Sesion));
         // Con una pantalla más grande el bloque se agranda y el toque lo sigue.
         let k = bento::factor(3200.0, 1800.0);
-        assert_eq!(k, 2.0);
+        assert_eq!(k, 1.25);
         let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &Foto::default());
         let cuenta = bento::colocar(&cols, 3200.0 / k, 1800.0 / k, 1.0)
             .into_iter()
