@@ -173,11 +173,11 @@ pub fn greeter(semanas: u8, otras: u8, estado: u8) -> Columnas {
     ]
 }
 
-/// Lo máximo que se agranda el bloque (Roberto, 2026-12-21: con ×2 se veía gigante).
-const FACTOR_MAX: f32 = 1.25;
+/// Lo máximo que se agranda el bloque (Roberto, 2026-12-21: con ×2 se veía gigante y con ×1,25 aún grande).
+const FACTOR_MAX: f32 = 1.0;
 
 /// Cuánto se agranda (o achica) el bloque entero en una pantalla de `ancho` × `alto` lógicos.
-/// Sigue al lado más justo, nunca pasa de 1,25 ni baja de 0,75.
+/// Sigue al lado más justo, nunca pasa de 1 ni baja de 0,75.
 pub fn factor(ancho: f32, alto: f32) -> f32 {
     (alto / REF_ALTO).min(ancho / REF_ANCHO).clamp(0.75, FACTOR_MAX)
 }
@@ -305,8 +305,8 @@ mod tests {
     #[test]
     fn el_factor_sigue_al_lado_mas_justo_y_tiene_tope() {
         assert_eq!(factor(1600.0, 900.0), 1.0);
-        assert_eq!(factor(3200.0, 1800.0), 1.25);
-        assert_eq!(factor(5120.0, 2880.0), 1.25);
+        assert_eq!(factor(3200.0, 1800.0), 1.0);
+        assert_eq!(factor(5120.0, 2880.0), 1.0);
         assert!((factor(1366.0, 768.0) - 768.0 / 900.0).abs() < 1e-6);
         assert_eq!(factor(800.0, 450.0), 0.75);
         // Una pantalla ancha y baja se rige por el alto.

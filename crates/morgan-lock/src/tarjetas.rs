@@ -966,17 +966,17 @@ mod tests {
         let sesion = cajas.iter().find(|(p, _)| *p == Pieza::Sesion).unwrap().1;
         let fila = fila_en(sesion, bajo_etiqueta(sesion), 0);
         assert_eq!(toque((ancho, alto), 2, 3, en(fila)), Some(Toque::Sesion));
-        // Con una pantalla más grande el bloque se agranda y el toque lo sigue.
-        let k = bento::factor(3200.0, 1800.0);
-        assert_eq!(k, 1.25);
+        // Con una pantalla chica el bloque se achica y el toque lo sigue.
+        let k = bento::factor(1200.0, 675.0);
+        assert_eq!(k, 0.75);
         let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &Foto::default());
-        let cuenta = bento::colocar(&cols, 3200.0 / k, 1800.0 / k, 1.0)
+        let cuenta = bento::colocar(&cols, 1200.0 / k, 675.0 / k, 1.0)
             .into_iter()
             .find(|(p, _)| matches!(p, Pieza::Cuenta { .. }))
             .unwrap()
             .1;
         let (x, y) = en(bento::otra(cuenta, 1));
-        assert_eq!(toque((3200.0, 1800.0), 2, 3, (x * k, y * k)), Some(Toque::Cuenta(1)));
+        assert_eq!(toque((1200.0, 675.0), 2, 3, (x * k, y * k)), Some(Toque::Cuenta(1)));
     }
 
     #[test]
