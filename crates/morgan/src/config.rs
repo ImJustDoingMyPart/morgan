@@ -44,8 +44,10 @@ pub struct Config {
     /// Retirada después de 0.1.1 (las notas por app): se acepta y se ignora, y al guardar se borra.
     #[serde(rename = "notes", skip_serializing)]
     pub retirada_notas: Option<toml::Value>,
-    #[serde(rename = "lock")]
-    pub bloqueo: morgan_ipc::bloqueo::Bloqueo,
+    /// Retirada con el bloqueo en tarjetas (2026-12-21): se acepta y se ignora, y al guardar
+    /// se borra.
+    #[serde(rename = "lock", skip_serializing)]
+    pub retirada_bloqueo: Option<toml::Value>,
     /// Las reglas por app del menú (Escritorio › Reglas por app); las de la config de
     /// Hyprland del usuario no se leen.
     #[serde(rename = "window_rules")]
@@ -1182,6 +1184,15 @@ mod tests {
         let t = escribir_sobre(previo, &c).unwrap();
         assert!(!t.contains("notes"), "{t}");
         assert!(t.contains("launcher = \"SUPER + R\""), "{t}");
+    }
+
+    #[test]
+    fn el_bloqueo_retirado_se_ignora_y_se_borra_al_guardar() {
+        let previo = "[lock]\ntyping = \"dots\"\nspark = false\n\n[idle]\nlock = 25\n";
+        let c = parse(previo).unwrap();
+        let t = escribir_sobre(previo, &c).unwrap();
+        assert!(!t.contains("[lock]") && !t.contains("typing") && !t.contains("spark"), "{t}");
+        assert!(t.contains("lock = 25"), "{t}");
     }
 
     #[test]

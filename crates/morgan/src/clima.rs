@@ -84,6 +84,25 @@ pub async fn pronostico(c: &config::Clima) -> Pronostico {
     armar(&datos, &ahora)
 }
 
+/// Solo lo que hay en la caché, sin tocar la red: el bloqueo no puede esperar a curl.
+pub fn pronostico_en_cache(c: &config::Clima) -> Pronostico {
+    let (Some(lat), Some(lon)) = (c.latitud, c.longitud) else {
+        return Pronostico::default();
+    };
+    let Some(g) = std::fs::read_to_string(cache())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(|v| v["latitud"].as_f64() == Some(lat) && v["longitud"].as_f64() == Some(lon))
+    else {
+        return Pronostico::default();
+    };
+    let ahora = glib::DateTime::now_local()
+        .and_then(|d| d.format("%Y-%m-%dT%H"))
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+    armar(&g["datos"], &ahora)
+}
+
 /// Si la red falla, la caché vieja de esta ubicación: un pronóstico de ayer sirve más que
 /// ninguno.
 async fn datos(lat: f64, lon: f64) -> Option<Value> {

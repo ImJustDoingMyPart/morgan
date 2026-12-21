@@ -161,7 +161,11 @@ struct Inner {
     esperando: RefCell<Option<async_channel::Sender<()>>>,
     oyentes: RefCell<Vec<Rc<dyn Fn()>>>,
     _screensaver: RefCell<Option<zbus::Connection>>,
+    /// Lo que se hace con la señal `Lock` antes de arrancar `morgan-lock` (la foto de datos).
+    antes_de_bloquear: RefCell<Option<AntesDeBloquear>>,
 }
+
+type AntesDeBloquear = Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>;
 
 impl Idle {
     pub fn new(config: &config::Idle, compositor: Compositor) -> Self {
@@ -191,6 +195,7 @@ impl Idle {
                 esperando: RefCell::default(),
                 oyentes: RefCell::default(),
                 _screensaver: RefCell::default(),
+                antes_de_bloquear: RefCell::default(),
             }),
         };
         let yo = idle.clone();
@@ -558,6 +563,25 @@ impl Idle {
         });
     }
 
+    /// Lo que corre (y se espera, con su propio tope) entre la señal `Lock` y el arranque de
+    /// `morgan-lock`.
+    pub fn antes_de_bloquear<F, Fut>(&self, f: F)
+    where
+        F: Fn() -> Fut + 'static,
+        Fut: std::future::Future<Output = ()> + 'static,
+    {
+        self.inner
+            .antes_de_bloquear
+            .replace(Some(Rc::new(move || Box::pin(f()))));
+    }
+
+    async fn preparar_bloqueo(&self) {
+        let f = self.inner.antes_de_bloquear.borrow().clone();
+        if let Some(f) = f {
+            f().await;
+        }
+    }
+
     /// La señal `Lock` que vuelve es la que arranca `morgan-lock`.
     pub fn bloquear(&self) {
         let logind = self.inner.logind.borrow().clone();
@@ -612,9 +636,18 @@ impl Idle {
             // Cada escucha en su tarea, con su copia de la conexión.
             let ctx = glib::MainContext::default();
             let (l1, l2, l3, l4) = (l.clone(), l.clone(), l.clone(), l);
-            let (y2, y3, y4) = (yo.clone(), yo.clone(), yo);
+            let (y1, y2, y3, y4) = (yo.clone(), yo.clone(), yo.clone(), yo);
             ctx.spawn_local(async move {
-                registrar(l1.al_lock(arrancar_morgan_lock).await);
+                registrar(
+                    l1.al_lock(move || {
+                        let y = y1.clone();
+                        glib::MainContext::default().spawn_local(async move {
+                            y.preparar_bloqueo().await;
+                            arrancar_morgan_lock();
+                        });
+                    })
+                    .await,
+                );
             });
             ctx.spawn_local(async move {
                 registrar(l2.al_suspender(move |antes| y2.suspender(antes)).await);

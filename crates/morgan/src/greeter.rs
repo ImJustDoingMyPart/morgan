@@ -1,6 +1,6 @@
 //! Las copias para el greeter (`morgan-greet`), que corre como el usuario `greeter` y no
 //! puede leer el home: el tema, el fondo del bloqueo, lo que el bloqueo lee de la config
-//! (`[lock]` y `[appearance] shadow`) y los monitores como están en la sesión
+//! (`[appearance] shadow`) y los monitores como están en la sesión
 //! (`morgan_ipc::monitores`), en `/var/lib/morgan-greet/usuarios/<cuenta>/`. Así el inicio de
 //! sesión se ve como el bloqueo, en las mismas pantallas.
 //!
@@ -110,7 +110,7 @@ pub fn copiar_tarde() {
     glib::timeout_add_local_once(std::time::Duration::from_secs(2), copiar);
 }
 
-/// Solo lo que lee el bloqueo; el resto de la config no sale del home.
+/// Solo lo que lee el bloqueo (la sombra); el resto de la config no sale del home.
 fn bloqueo(config: &str) -> String {
     let tabla: toml::Table = config.parse().unwrap_or_default();
     let mut t = toml::Table::new();
@@ -122,9 +122,6 @@ fn bloqueo(config: &str) -> String {
         let mut a = toml::Table::new();
         a.insert("shadow".into(), s);
         t.insert("appearance".into(), a.into());
-    }
-    if let Some(l) = tabla.get("lock").cloned() {
-        t.insert("lock".into(), l);
     }
     toml::to_string(&t).unwrap_or_default()
 }
@@ -153,8 +150,8 @@ mod tests {
         let c = "[shell]\nopacity = 0.9\n[appearance]\nshadow = \"glow\"\nspeed = 1\n\
                  [lock]\ntyping = \"dots\"\n[agenda]\nurl = \"https://privado\"\n";
         let b = bloqueo(c);
-        assert!(b.contains("shadow = \"glow\"") && b.contains("typing = \"dots\""), "{b}");
-        assert!(!b.contains("privado") && !b.contains("opacity") && !b.contains("speed"));
+        assert!(b.contains("shadow = \"glow\""), "{b}");
+        assert!(!b.contains("typing") && !b.contains("privado") && !b.contains("opacity") && !b.contains("speed"));
         assert_eq!(bloqueo("no es toml ["), "");
     }
 
@@ -163,11 +160,11 @@ mod tests {
         let base = std::env::temp_dir().join(format!("morgan-greeter-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
         let config = base.join("config.toml");
-        std::fs::write(&config, "[lock]\nspark = false\n").unwrap();
+        std::fs::write(&config, "[appearance]\nshadow = \"glow\"\n").unwrap();
         sincronizar(&base, &config).unwrap();
         let dir = base.join(glib::user_name());
         let b = dir.join("bloqueo.toml");
-        assert!(std::fs::read_to_string(&b).unwrap().contains("spark = false"));
+        assert!(std::fs::read_to_string(&b).unwrap().contains("shadow = \"glow\""));
         let antes = std::fs::metadata(&b).unwrap().modified().unwrap();
         sincronizar(&base, &config).unwrap();
         assert_eq!(std::fs::metadata(&b).unwrap().modified().unwrap(), antes);

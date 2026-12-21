@@ -1,4 +1,4 @@
-//! Lo que la escena toma de la cuenta: la paleta, el fondo, `[lock]` y la sombra, y la hora
+//! Lo que la escena toma de la cuenta: la paleta, el fondo y la sombra, y la hora
 //! local. El bloqueo lo lee del home (`Rutas::del_home`); el greeter, de las copias que morgan
 //! deja fuera del home. Cualquier problema deja los valores de fábrica: ni la config ni el
 //! fondo pueden impedir que la pantalla aparezca.
@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use morgan_ipc::bloqueo::Bloqueo;
 use vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 
 use crate::dibujo::Fondo;
@@ -19,7 +18,7 @@ pub struct Rutas {
     pub tema: PathBuf,
     /// El fondo ya preparado para el bloqueo.
     pub fondo: PathBuf,
-    /// La config de morgan; solo se leen `[lock]` y `[appearance] shadow`.
+    /// La config de morgan; solo se lee `[appearance] shadow`.
     pub config: PathBuf,
 }
 
@@ -113,20 +112,10 @@ pub fn cargar_fondo(ruta: &Path) -> Option<Fondo> {
     })
 }
 
-/// `[lock]` de la config de morgan, y la sombra de `[appearance]`. Sin archivo, TOML roto o
-/// un valor desconocido: los de fábrica.
-pub fn estilo(ruta: &Path) -> (Bloqueo, Borde) {
-    let Ok(texto) = std::fs::read_to_string(ruta) else {
-        return (Bloqueo::default(), Borde::Sombra);
-    };
-    let estilo = leer_estilo(&texto).unwrap_or_else(|e| {
-        eprintln!(
-            "morgan-lock: {}: [lock]: {e}; con los valores de fábrica",
-            ruta.display()
-        );
-        Bloqueo::default()
-    });
-    (estilo, leer_borde(&texto))
+/// La sombra de `[appearance]` de la config de morgan. Sin archivo o con TOML roto, la de
+/// fábrica.
+pub fn borde(ruta: &Path) -> Borde {
+    std::fs::read_to_string(ruta).map_or(Borde::Sombra, |t| leer_borde(&t))
 }
 
 /// `[appearance] shadow`: la misma que la de las ventanas y los paneles de morgan.
@@ -140,19 +129,8 @@ fn leer_borde(texto: &str) -> Borde {
     Borde::de(id)
 }
 
-fn leer_estilo(texto: &str) -> Result<Bloqueo, String> {
-    let tabla: toml::Table = texto.parse().map_err(|e: toml::de::Error| e.to_string())?;
-    match tabla.get("lock") {
-        Some(v) => v
-            .clone()
-            .try_into()
-            .map_err(|e: toml::de::Error| e.to_string()),
-        None => Ok(Bloqueo::default()),
-    }
-}
-
-/// Hora, minutos, fecha («jueves 22 de octubre») y lo que falta para el próximo minuto.
-pub fn ahora_local() -> (String, String, String, Duration) {
+/// La hora local de ahora y los nanosegundos del segundo en curso.
+pub(crate) fn tm_local() -> (libc::tm, i64) {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -164,17 +142,28 @@ pub fn ahora_local() -> (String, String, String, Duration) {
         libc::localtime_r(&ts.tv_sec, &mut tm);
         tm
     };
-    let formato = |f: &std::ffi::CStr| {
-        let mut buf = [0u8; 128];
-        // SAFETY: `buf` tiene el tamaño que se pasa; `tm` salió de localtime_r.
-        let n = unsafe { libc::strftime(buf.as_mut_ptr().cast(), buf.len(), f.as_ptr(), &tm) };
-        String::from_utf8_lossy(&buf[..n]).into_owned()
-    };
-    let falta = 60_000 - (tm.tm_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000).min(59_999);
+    (tm, ts.tv_nsec)
+}
+
+/// `strftime` en el idioma de la sesión (como GTK).
+pub(crate) fn formato(tm: &libc::tm, f: &std::ffi::CStr) -> String {
+    let mut buf = [0u8; 128];
+    // SAFETY: `buf` tiene el tamaño que se pasa; `tm` salió de localtime_r.
+    let n = unsafe { libc::strftime(buf.as_mut_ptr().cast(), buf.len(), f.as_ptr(), tm) };
+    String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
+/// Hora, minutos, fecha («jueves 22 de octubre») y lo que falta para el próximo minuto.
+pub fn ahora_local() -> (String, String, String, Duration) {
+    let (tm, nsec) = tm_local();
+    let falta = 60_000 - (tm.tm_sec as u64 * 1000 + nsec as u64 / 1_000_000).min(59_999);
     (
-        formato(c"%H"),
-        formato(c"%M"),
-        formato(&std::ffi::CString::new(tr!("%A %-d de %B")).unwrap_or_default()),
+        formato(&tm, c"%H"),
+        formato(&tm, c"%M"),
+        formato(
+            &tm,
+            &std::ffi::CString::new(tr!("%A %-d de %B")).unwrap_or_default(),
+        ),
         Duration::from_millis(falta.max(1)),
     )
 }
@@ -182,7 +171,6 @@ pub fn ahora_local() -> (String, String, String, Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use morgan_ipc::bloqueo::Escritura;
 
     #[test]
     fn el_borde_sigue_a_la_sombra() {
@@ -196,16 +184,6 @@ mod tests {
         );
         assert_eq!(leer_borde(""), Borde::Sombra);
         assert_eq!(leer_borde("no es toml ["), Borde::Sombra);
-    }
-
-    #[test]
-    fn el_estilo_sale_de_su_seccion_y_lo_roto_no_impide_leer() {
-        let b = leer_estilo("[shell]\nopacity = 0.9\n[lock]\ntyping = \"dots\"\n").unwrap();
-        assert_eq!(b.escritura, Escritura::Puntos);
-        assert!(b.chispa);
-        assert_eq!(leer_estilo("[shell]\n").unwrap(), Bloqueo::default());
-        assert!(leer_estilo("[lock]\ntyping = \"nada\"\n").is_err());
-        assert!(leer_estilo("no es toml [").is_err());
     }
 
     #[test]

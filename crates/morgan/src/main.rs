@@ -41,6 +41,7 @@ mod umbriel_valores;
 mod terminal;
 mod icono;
 mod ical;
+mod foto;
 mod idle;
 mod lamina;
 mod ipc;
@@ -224,6 +225,13 @@ fn main() -> ExitCode {
         }
         let agenda = agenda::Agenda::new();
         let idle = idle::Idle::new(&config.idle, compositor.clone());
+        {
+            let (clima, lista) = (config.clima.clone(), notificaciones.clone());
+            idle.antes_de_bloquear(move || {
+                let (clima, avisos) = (clima.clone(), foto::avisos(&lista.lista()));
+                async move { foto::escribir(&clima, avisos).await }
+            });
+        }
         let luz = luz::Luz::new(&config.luz, config.clima.coordenadas(), osd.clone());
         let brillo = brillo::Brillo::new();
         let centro = Centro::new(centro::Servicios {

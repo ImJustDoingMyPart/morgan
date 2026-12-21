@@ -7,7 +7,7 @@
 #[macro_use]
 extern crate morgan_idioma;
 
-pub mod caracteres;
+pub mod bento;
 pub mod clave;
 pub mod dibujo;
 pub mod eleccion;
@@ -16,13 +16,13 @@ pub mod fondo;
 mod foco;
 pub mod greetd;
 pub mod greeter;
-pub mod hundido;
 pub mod instalar;
 mod logind;
 pub mod pantalla;
 pub mod perfil;
 pub mod pintor;
-pub mod sombra;
+pub mod sistema;
+pub mod tarjetas;
 pub mod verificar;
 mod xray;
 

@@ -223,13 +223,18 @@ async fn leer_ruta(ruta: &str) -> zbus::Result<Crudo> {
     let p = sistema::proxy(UPOWER, ruta.to_owned(), DEVICE).await?;
     Ok(Crudo {
         presente: p.get_property("IsPresent").await?,
-        tipo: p.get_property("Type").await?,
-        estado: p.get_property("State").await?,
-        porcentaje: p.get_property("Percentage").await?,
+        tipo: p.get_property("Type").await?, // no-tr
+        estado: p.get_property("State").await?, // no-tr
+        porcentaje: p.get_property("Percentage").await?, // no-tr
         vaciar: p.get_property("TimeToEmpty").await?,
         llenar: p.get_property("TimeToFull").await?,
         aviso: p.get_property("WarningLevel").await?,
     })
+}
+
+/// El estado de ahora, sin seguirlo (la foto del bloqueo).
+pub async fn ahora() -> Option<Estado> {
+    leer().await.ok()?.estado()
 }
 
 async fn leer() -> zbus::Result<Crudo> {

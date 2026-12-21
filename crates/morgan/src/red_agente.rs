@@ -154,7 +154,7 @@ async fn registrar(conn: &zbus::Connection) {
             "org.freedesktop.NetworkManager.AgentManager",
         )
         .await?
-        .call("Register", &(IDENTIDAD,))
+        .call("Register", &(IDENTIDAD,)) // no-tr
         .await
     }
     .await;

@@ -8,7 +8,6 @@ use crate::config::Config;
 use crate::launcher::busqueda::{self, Entrada, Orden};
 use crate::sonidos::{MUESTRAS, TemaSonido};
 use morgan_idioma as idioma;
-use morgan_ipc::bloqueo::{Bloqueo, Escritura, Verificar};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Categoria {
@@ -202,7 +201,6 @@ pub enum Cambio {
     DockCajon(bool),
     DockOcultar(bool),
     DockUsadas(usize),
-    Bloqueo(CambioBloqueo),
     Retencion(u32),
     ModoApp(String, ModoApp),
     SonidoNotificaciones(bool),
@@ -308,31 +306,6 @@ impl CampoPropio {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CambioBloqueo {
-    Escritura(Escritura),
-    Chispa(bool),
-    Verificar(Verificar),
-    Sacudida(bool),
-    Rojo(bool),
-    Reaccion(bool),
-    Destello(bool),
-}
-
-impl CambioBloqueo {
-    fn aplicar(self, b: &mut Bloqueo) {
-        match self {
-            CambioBloqueo::Escritura(v) => b.escritura = v,
-            CambioBloqueo::Chispa(v) => b.chispa = v,
-            CambioBloqueo::Verificar(v) => b.verificar = v,
-            CambioBloqueo::Sacudida(v) => b.sacudida = v,
-            CambioBloqueo::Rojo(v) => b.rojo = v,
-            CambioBloqueo::Reaccion(v) => b.reaccion = v,
-            CambioBloqueo::Destello(v) => b.destello = v,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SonidoSistema {
     Volumen,
     Dispositivos,
@@ -363,7 +336,6 @@ impl Cambio {
             Cambio::DockCajon(v) => c.dock.cajon = *v,
             Cambio::DockOcultar(v) => c.dock.ocultar = *v,
             Cambio::DockUsadas(v) => c.dock.usadas = *v,
-            Cambio::Bloqueo(b) => b.aplicar(&mut c.bloqueo),
             Cambio::Retencion(d) => c.notificaciones.retencion_dias = *d,
             Cambio::Resumen(v) => c.juego.resumen = *v,
             Cambio::Apagar(m) => c.idle.apagar = *m,
@@ -671,7 +643,7 @@ pub fn pagina_fija(cat: Categoria, c: &Config, apps_historial: &[String]) -> Opt
                     Control::Boton(Que::Calendario),
                 ),
             ],
-            bloqueo(&c.bloqueo),
+            probar_bloqueo(),
         ],
         Categoria::Notificaciones => vec![
             vec![
@@ -1107,135 +1079,13 @@ pub fn tamano(ancho_salida: i32, alto_salida: i32) -> (i32, i32) {
 pub const ANCHO: i32 = 960;
 pub const ALTO: i32 = 620;
 
-/// Vale desde el próximo bloqueo: `morgan-lock` lee `[lock]` al arrancar.
-fn bloqueo(b: &Bloqueo) -> Vec<Fila> {
-    let con = |c: CambioBloqueo| Que::Config(Cambio::Bloqueo(c));
-    let casilla = |titulo: &str, sub: &str, activa: bool, c: fn(bool) -> CambioBloqueo| {
-        ajuste(
-            titulo,
-            sub,
-            Control::Casilla {
-                activa,
-                que: con(c(!activa)),
-            },
-        )
-    };
-    const ESCRITURAS: [(Escritura, &str, &str); 4] = [
-        (
-            Escritura::Onda,
-            tr_const!("Onda"),
-            tr_const!("cada tecla golpea una línea; no muestra el largo"),
-        ),
-        (
-            Escritura::Puntos,
-            tr_const!("Puntos"),
-            tr_const!("como hyprlock: cada punto crece y la fila se centra"),
-        ),
-        (
-            Escritura::Simbolos,
-            tr_const!("Símbolos"),
-            tr_const!("cada carácter se revuelve y queda en un glifo"),
-        ),
-        (
-            Escritura::Fijo,
-            tr_const!("Fijo"),
-            tr_const!("un glifo por carácter, sin animar"),
-        ),
-    ];
-    const VERIFICAR: [(Verificar, &str, &str); 4] = [
-        (
-            Verificar::Anillo,
-            tr_const!("Anillo girando"),
-            tr_const!("dos tramos de luz por el borde"),
-        ),
-        (
-            Verificar::Latido,
-            tr_const!("Latido"),
-            tr_const!("lo tipeado queda latiendo"),
-        ),
-        (
-            Verificar::Ambos,
-            tr_const!("Los dos"),
-            tr_const!("el giro y el latido"),
-        ),
-        (
-            Verificar::Borde,
-            tr_const!("Solo el borde"),
-            tr_const!("el borde invertido y el texto"),
-        ),
-    ];
-    fn nombre<T: PartialEq>(l: &[(T, &'static str, &str)], v: T) -> &'static str {
-        l.iter().find(|(x, _, _)| *x == v).map_or("", |(_, t, _)| t)
-    }
-    vec![
-        ajuste(
-            tr!("Al escribir"),
-            &trf!(
-                "lo que se ve en el campo · {}",
-                idioma::t(nombre(&ESCRITURAS, b.escritura)).to_lowercase()
-            ),
-            Control::Lista(
-                ESCRITURAS
-                    .iter()
-                    .map(|&(v, t, s)| {
-                        opcion(idioma::t(t), idioma::t(s), con(CambioBloqueo::Escritura(v)))
-                            .activa(v == b.escritura)
-                    })
-                    .collect(),
-            ),
-        ),
-        casilla(
-            tr!("Chispa sobre el anillo"),
-            tr!("cada tecla larga un destello que recorre el borde"),
-            b.chispa,
-            CambioBloqueo::Chispa,
-        ),
-        ajuste(
-            tr!("Mientras verifica"),
-            &trf!(
-                "lo que se mueve hasta que responde la contraseña · {}",
-                idioma::t(nombre(&VERIFICAR, b.verificar)).to_lowercase()
-            ),
-            Control::Lista(
-                VERIFICAR
-                    .iter()
-                    .map(|&(v, t, s)| {
-                        opcion(idioma::t(t), idioma::t(s), con(CambioBloqueo::Verificar(v)))
-                            .activa(v == b.verificar)
-                    })
-                    .collect(),
-            ),
-        ),
-        casilla(
-            tr!("Sacudida al fallar"),
-            tr!("el campo va y vuelve tres veces"),
-            b.sacudida,
-            CambioBloqueo::Sacudida,
-        ),
-        casilla(
-            tr!("Rojo que se apaga"),
-            tr!("al fallar, el brillo en rojo arranca fuerte y baja"),
-            b.rojo,
-            CambioBloqueo::Rojo,
-        ),
-        casilla(
-            tr!("Reacción de lo tipeado"),
-            tr!("al fallar, la onda da un golpe rojo, los puntos caen, los símbolos se tachan"),
-            b.reaccion,
-            CambioBloqueo::Reaccion,
-        ),
-        casilla(
-            tr!("Destello al acertar"),
-            tr!("el anillo se completa antes de que la pantalla se vaya"),
-            b.destello,
-            CambioBloqueo::Destello,
-        ),
-        ajuste(
-            tr!("Probar"),
-            tr!("bloquea la sesión con lo elegido; se sale con la contraseña"),
-            Control::Boton(aplicar(&["loginctl", "lock-session"])),
-        ),
-    ]
+/// El bloqueo ya no se configura: queda el botón para verlo.
+fn probar_bloqueo() -> Vec<Fila> {
+    vec![ajuste(
+        tr!("Probar el bloqueo"),
+        tr!("bloquea la sesión; se sale con la contraseña"),
+        Control::Boton(aplicar(&["loginctl", "lock-session"])),
+    )]
 }
 
 const OPACIDADES: &[f64] = &[0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0];
@@ -1905,41 +1755,6 @@ mod tests {
         c.shell.opacidad = 0.33;
         let p = opacidad(&c);
         assert!(activas(lista(&p, 0, 1)).is_empty());
-    }
-
-    #[test]
-    fn el_bloqueo_marca_lo_puesto_y_cambia_solo_lo_suyo() {
-        let mut c = Config::default();
-        let p = pagina_fija(Categoria::Shell, &c, &[]).unwrap();
-        assert_eq!(activas(lista(&p, 3, 0)), ["Onda"]);
-        assert_eq!(activas(lista(&p, 3, 2)), ["Los dos"]);
-        let puntos = lista(&p, 3, 0)
-            .iter()
-            .find(|o| o.titulo == "Puntos")
-            .unwrap();
-        let Que::Config(cambio) = &puntos.que else {
-            panic!()
-        };
-        cambio.aplicar(&mut c);
-        assert_eq!(c.bloqueo.escritura, Escritura::Puntos);
-        assert_eq!(c.bloqueo.verificar, Verificar::Ambos);
-        // Una casilla lleva el valor contrario al puesto, sin tocar lo demás.
-        let Fila::Ajuste {
-            control:
-                Control::Casilla {
-                    activa,
-                    que: Que::Config(cambio),
-                },
-            ..
-        } = &p[3].filas[1]
-        else {
-            panic!("la chispa no es una casilla")
-        };
-        assert!(*activa);
-        cambio.aplicar(&mut c);
-        assert!(!c.bloqueo.chispa);
-        // Aunque la casilla sea de la página de antes, no deshace el cambio anterior.
-        assert_eq!(c.bloqueo.escritura, Escritura::Puntos);
     }
 
     #[test]

@@ -1,32 +1,18 @@
 //! Lo que se ve, como función del tiempo. El hilo principal declara cada cambio con su
 //! instante (`Cambio`) y el de render camina las animaciones solo, a ritmo de pantalla: si el
-//! principal se traba, la onda sigue. Acá no hay Wayland ni GPU, solo el modelo; lo dibuja
-//! `dibujo.rs`.
-//!
-//! Los tiempos y las constantes son los de la versión con GTK (hasta 0.1.1), que tenía el
-//! reloj, el aviso y los fundidos en la hoja de estilo.
+//! principal se traba, los fundidos siguen. Acá no hay Wayland ni GPU, solo el modelo; lo
+//! dibuja `tarjetas.rs`.
 
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use morgan_ipc::bloqueo::{Bloqueo, Escritura};
-
-use crate::caracteres::Caracteres;
-use crate::eleccion::{Eleccion, Que, Zona};
-
-pub const ANCHO: f32 = 344.0;
-pub const ALTO: f32 = 52.0;
+use crate::eleccion::Eleccion;
 
 /// Los fundidos de entrada y de salida, y el destello del acierto.
 pub const ENTRADA_MS: i64 = 200;
 pub const SALIDA_MS: i64 = 200;
 pub const DESTELLO_MS: i64 = 380;
 pub const FALLO_MS: i64 = 2000;
-
-pub(crate) const LENTO_TECLA: f32 = 4.0;
-pub(crate) const LENTO_EVENTO: f32 = 2.0;
-const LENTO_FALLO: f32 = 1.4;
-pub(crate) const FALLO_ONDA: f32 = 0.7;
 
 pub const MS: i64 = 1000;
 
@@ -40,7 +26,7 @@ pub(crate) fn seg(us: i64) -> f32 {
     us as f32 / 1e6
 }
 
-pub(crate) use morgan_motor::curva::{acotar, bezier, ease_out};
+pub(crate) use morgan_motor::curva::{acotar, bezier};
 pub use morgan_motor::forma::Borde;
 
 pub use morgan_motor::color::{BLANCO, Color, Paleta, con_alfa, mezclar};
@@ -51,37 +37,6 @@ pub enum Modo {
     Verificando,
     Fallo(u32),
     Saliendo,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Tipo {
-    Sale,
-    Entra,
-    Fallo,
-    Acierto,
-}
-
-impl Tipo {
-    pub(crate) fn lento(self) -> f32 {
-        match self {
-            Tipo::Sale | Tipo::Entra => LENTO_TECLA,
-            Tipo::Fallo => LENTO_FALLO,
-            Tipo::Acierto => LENTO_EVENTO,
-        }
-    }
-}
-
-pub struct Impulso {
-    pub t0: i64,
-    pub tipo: Tipo,
-    pub amp: f32,
-}
-
-pub struct Chispa {
-    pub t0: i64,
-    pub dir: f32,
-    pub s0: f32,
-    pub fuerza: f32,
 }
 
 /// Una transición lineal entre dos valores, para no depender del dt del cuadro.
@@ -122,7 +77,7 @@ pub enum Cambio {
         todo: bool,
         t: i64,
     },
-    /// El campo se vació por el envío, no por un borrado: sin golpe de onda.
+    /// El campo se vació por el envío, no por un borrado.
     Vaciar {
         t: i64,
     },
@@ -156,27 +111,22 @@ pub enum Cambio {
         id: u32,
         t: i64,
     },
-    /// El greeter: qué se puede elegir y por dónde empieza (`eleccion.rs`).
+    /// El greeter: las cuentas y sesiones, y por cuáles empieza (`eleccion.rs`).
     Elegir {
         usuarios: Vec<String>,
         sesiones: Vec<String>,
         u: usize,
         s: usize,
     },
-    Girar {
-        que: Que,
+    /// Tocar la sesión: pasa a la `i`.
+    Sesion {
         i: usize,
+    },
+    /// Tocar la fila `fila` de las otras cuentas: intercambia.
+    Canje {
+        fila: usize,
         t: i64,
     },
-    /// El destello de un avance; el paso cambia después, con `Ir`.
-    Avance {
-        t: i64,
-    },
-    Ir {
-        paso: usize,
-        t: i64,
-    },
-    Encima(Option<Zona>),
 }
 
 /// Cuánto se ve el contenido (reloj, fecha, aviso, campo) en una salida. Con varias, solo la
@@ -252,8 +202,7 @@ pub struct Estado {
     pub paleta: Paleta,
     /// Con un tema claro, la del tema tal cual: el campo es de papel.
     pub papel: Option<Paleta>,
-    pub estilo: Bloqueo,
-    /// Lo de afuera del anillo de la caja: sigue a la sombra de las ventanas.
+    /// Lo de afuera del anillo de la cuenta: sigue a la sombra de las ventanas.
     pub borde: Borde,
     pub modo: Modo,
     pub t_modo: i64,
@@ -261,15 +210,8 @@ pub struct Estado {
     pub t_acierto: i64,
     pub n: usize,
     pub mayus: bool,
-    pub impulsos: Vec<Impulso>,
-    pub chispas: Vec<Chispa>,
-    lado: f32,
-    pub anillo: Tramo<[Color; 2]>,
     /// 1 mientras dura el fallo: tiñe de `error` el rótulo del paso de la clave.
     pub rojo: Tramo<f32>,
-    /// Los intentos fallidos: una muesca roja por cada uno en el borde de abajo.
-    pub fallos: u32,
-    pub visible: Tramo<f32>,
     pub hora: String,
     pub minutos: String,
     pub fecha: String,
@@ -278,27 +220,23 @@ pub struct Estado {
     pub t_entrada: Option<i64>,
     /// Sube con cada cambio de texto: quien arma los textos sabe cuándo rehacerlos.
     pub version_textos: u64,
-    /// Las escrituras que no son la onda.
-    pub fila: Caracteres,
-    t_cuadro: i64,
     /// La salida que muestra el contenido. La primera que aparece, hasta que el puntero diga
     /// otra cosa.
     duena: Option<u32>,
     presencias: Vec<(u32, Presencia)>,
     /// Solo en el greeter.
     pub eleccion: Option<Eleccion>,
+    /// Los datos que morgan dejó al bloquear (`morgan_ipc::foto`); vacía en el greeter.
+    pub foto: morgan_ipc::foto::Foto,
 }
 
 impl Estado {
-    pub fn new(tema: Paleta, estilo: Bloqueo) -> Self {
+    pub fn new(tema: Paleta) -> Self {
         let papel = crate::perfil::es_claro(&tema).then_some(tema);
         let paleta = crate::perfil::de_noche(tema);
-        let campo = papel.unwrap_or(paleta);
-        let par = [campo.primary, campo.tertiary];
         Estado {
             paleta,
             papel,
-            estilo,
             borde: Borde::Sombra,
             modo: Modo::Normal,
             t_modo: 0,
@@ -306,23 +244,7 @@ impl Estado {
             t_acierto: i64::MIN / 2,
             n: 0,
             mayus: false,
-            impulsos: Vec::new(),
-            chispas: Vec::new(),
-            lado: 1.0,
-            anillo: Tramo {
-                de: par,
-                a: par,
-                t0: 0,
-                dura: 300 * MS,
-            },
             rojo: Tramo {
-                de: 0.0,
-                a: 0.0,
-                t0: 0,
-                dura: 1,
-            },
-            fallos: 0,
-            visible: Tramo {
                 de: 0.0,
                 a: 0.0,
                 t0: 0,
@@ -334,11 +256,10 @@ impl Estado {
             aviso: None,
             t_entrada: None,
             version_textos: 0,
-            fila: Caracteres::default(),
-            t_cuadro: 0,
             duena: None,
             presencias: Vec::new(),
             eleccion: None,
+            foto: Default::default(),
         }
     }
 
@@ -412,75 +333,23 @@ impl Estado {
         match c {
             Cambio::Agregar { n, t } => {
                 self.n = n;
-                if self.onda() {
-                    self.impulsos.push(Impulso {
-                        t0: t,
-                        tipo: Tipo::Sale,
-                        amp: 7.0 + 3.0 * azar(t),
-                    });
-                } else {
-                    self.fila.contar(n, t);
-                }
-                self.chispa(t, (ANCHO - 2.0) / 2.0, 1.0);
                 if matches!(self.modo, Modo::Fallo(_)) {
                     self.cambiar(Modo::Normal, t);
                 }
             }
-            Cambio::Quitar { n, todo, t } => {
-                self.n = n;
-                if self.onda() {
-                    self.impulsos.push(Impulso {
-                        t0: t,
-                        tipo: Tipo::Entra,
-                        amp: if todo { 10.0 } else { 6.0 },
-                    });
-                } else {
-                    self.fila.contar(n, t);
-                }
-                let abajo = (ANCHO - 2.0) + (ALTO - 2.0) + (ANCHO - 2.0) / 2.0;
-                self.chispa(t, abajo, 0.6);
-            }
-            // Si lo tipeado late mientras verifica, los caracteres se quedan.
-            Cambio::Vaciar { t } => {
-                self.n = 0;
-                if !self.estilo.verificar.late() {
-                    self.fila.vaciar(t);
-                }
-            }
+            Cambio::Quitar { n, .. } => self.n = n,
+            Cambio::Vaciar { .. } => self.n = 0,
             Cambio::Normal { t } => self.cambiar(Modo::Normal, t),
             Cambio::Verificando { t } => self.cambiar(Modo::Verificando, t),
             Cambio::Fallo { n, t } => {
                 self.t_fallo = t;
-                self.fallos = n;
                 self.cambiar(Modo::Fallo(n), t);
-                if !self.estilo.reaccion {
-                    self.fila.vaciar(t);
-                } else if self.onda() {
-                    self.impulsos.push(Impulso {
-                        t0: t,
-                        tipo: Tipo::Fallo,
-                        amp: 15.0,
-                    });
-                } else {
-                    self.fila.caer(t);
-                }
             }
             Cambio::Acierto { t } => {
                 self.t_acierto = t;
                 self.cambiar(Modo::Saliendo, t);
-                if self.onda() {
-                    self.impulsos.push(Impulso {
-                        t0: t,
-                        tipo: Tipo::Acierto,
-                        amp: 6.0,
-                    });
-                }
-                self.fila.brillar();
             }
-            Cambio::Mayus { si, t } => {
-                self.mayus = si;
-                self.rehacer_anillo(t);
-            }
+            Cambio::Mayus { si, .. } => self.mayus = si,
             Cambio::Reloj {
                 hora,
                 minutos,
@@ -499,36 +368,25 @@ impl Estado {
                 sesiones,
                 u,
                 s,
-            } => self.eleccion = Some(Eleccion::new(usuarios, sesiones, u, s)),
-            Cambio::Girar { que, i, t } => {
+            } => {
+                self.eleccion = Some(Eleccion::new(usuarios, sesiones, u, s));
+            }
+            Cambio::Sesion { i } => {
                 if let Some(e) = &mut self.eleccion {
-                    e.girar(que, i, t);
+                    e.s = i.min(e.sesiones.len().saturating_sub(1));
                 }
             }
-            Cambio::Avance { t } => {
+            Cambio::Canje { fila, t } => {
                 if let Some(e) = &mut self.eleccion {
-                    e.destello(t);
-                }
-            }
-            Cambio::Ir { paso, t } => {
-                if let Some(e) = &mut self.eleccion {
-                    e.ir(paso, t);
-                }
-            }
-            Cambio::Encima(z) => {
-                if let Some(e) = &mut self.eleccion {
-                    e.encima = z;
+                    e.intercambiar(fila, t);
                 }
             }
         }
     }
 
-    /// Cuándo empieza el fundido de salida: después del destello, si lo hay.
+    /// Cuándo empieza el fundido de salida: después del destello.
     pub fn t_salida(&self) -> Option<i64> {
-        (self.modo == Modo::Saliendo).then(|| {
-            let destello = if self.estilo.destello { DESTELLO_MS } else { 0 };
-            self.t_acierto + destello * MS
-        })
+        (self.modo == Modo::Saliendo).then(|| self.t_acierto + DESTELLO_MS * MS)
     }
 
     /// La opacidad de todo: los dos fundidos de la hoja de `morgan-lock`.
@@ -549,33 +407,9 @@ impl Estado {
         self.papel.unwrap_or(self.paleta)
     }
 
-    /// El fallo manda sobre Bloq Mayús, y Bloq Mayús sobre la verificación.
-    fn objetivo(&self) -> [Color; 2] {
-        let p = &self.de_campo();
-        match self.modo {
-            Modo::Fallo(_) => [p.error, p.error],
-            _ if self.mayus => [p.on_surface, p.on_surface],
-            Modo::Verificando => [p.tertiary, p.primary],
-            _ => [p.primary, p.tertiary],
-        }
-    }
-
-    fn rehacer_anillo(&mut self, t: i64) {
-        let a = self.objetivo();
-        if a != self.anillo.a {
-            self.anillo = Tramo {
-                de: self.anillo.valor(t),
-                a,
-                t0: t,
-                dura: 300 * MS,
-            };
-        }
-    }
-
     fn cambiar(&mut self, m: Modo, t: i64) {
         self.modo = m;
         self.t_modo = t;
-        self.rehacer_anillo(t);
         let rojo = if matches!(m, Modo::Fallo(_)) {
             1.0
         } else {
@@ -591,65 +425,7 @@ impl Estado {
         }
     }
 
-    pub fn onda(&self) -> bool {
-        self.estilo.escritura == Escritura::Onda
-    }
-
-    pub fn latido(&self) -> bool {
-        self.modo == Modo::Verificando && self.estilo.verificar.late()
-    }
-
-    fn quiere_onda(&self, t: i64) -> bool {
-        if !self.onda() {
-            return false;
-        }
-        self.n > 0
-            || self.latido()
-            || self.modo == Modo::Saliendo
-            || self
-                .impulsos
-                .iter()
-                .any(|p| p.tipo == Tipo::Fallo && seg(t - p.t0) < FALLO_ONDA)
-    }
-
-    /// Lo que corre al empezar cada cuadro: limpia lo que terminó y fija la visibilidad.
-    pub fn avanzar(&mut self, t: i64) {
-        let dt = seg(t - self.t_cuadro).clamp(0.0, 0.064);
-        self.t_cuadro = t;
-        let latido = self.latido();
-        let juntar = latido && self.estilo.escritura == Escritura::Puntos;
-        self.fila.avanzar(t, dt, juntar, latido);
-        self.impulsos
-            .retain(|p| seg(t - p.t0) / p.tipo.lento() < 2.5);
-        self.chispas.retain(|c| t - c.t0 < 700 * MS);
-        if let Some(e) = &mut self.eleccion {
-            e.limpiar(t);
-        }
-        let quiere = if self.quiere_onda(t) { 1.0 } else { 0.0 };
-        if quiere != self.visible.a {
-            let dura = if quiere > 0.5 { 150 } else { 300 };
-            self.visible = Tramo {
-                de: self.visible.valor(t),
-                a: quiere,
-                t0: t,
-                dura: dura * MS,
-            };
-        }
-    }
-
-    fn chispa(&mut self, t: i64, s0: f32, fuerza: f32) {
-        if self.estilo.chispa {
-            self.chispas.push(Chispa {
-                t0: t,
-                dir: self.lado,
-                s0,
-                fuerza,
-            });
-        }
-        self.lado = -self.lado;
-    }
-
-    /// Hace falta otro cuadro. Con el campo vacío y quieto, no.
+    /// Hace falta otro cuadro. Con todo quieto, no.
     pub fn animando(&self, t: i64) -> bool {
         let fundido = match (self.t_entrada, self.t_salida()) {
             (None, _) => true,
@@ -657,33 +433,12 @@ impl Estado {
             (Some(t0), None) => t - t0 < (ENTRADA_MS + 50) * MS,
         };
         fundido
-            || (self.n > 0 && self.onda())
-            || (self.fila.hay() && self.estilo.escritura != Escritura::Fijo)
-            || !self.impulsos.is_empty()
-            || !self.chispas.is_empty()
             || matches!(self.modo, Modo::Verificando | Modo::Saliendo)
-            || t - self.anillo.t0 < self.anillo.dura
             || t - self.rojo.t0 < self.rojo.dura
-            || t - self.visible.t0 < self.visible.dura
-            || t - self.t_fallo < 1500 * MS
+            || t - self.t_fallo < FALLO_MS * MS
             || self.presencias.iter().any(|(_, p)| p.moviendo(t))
             || self.eleccion.as_ref().is_some_and(|e| e.animando(t))
     }
-
-    /// Cuánto se ve lo de la clave (la onda y el texto del campo): con elección, la capa de
-    /// su paso; en el bloqueo, siempre.
-    pub fn clave_visible(&self, t: i64) -> f32 {
-        self.eleccion.as_ref().map_or(1.0, |e| {
-            let k = e.pasos().len() - 1;
-            e.capa(k, t).2
-        })
-    }
-}
-
-/// Un número en [0, 1) a partir del tiempo: alcanza para variar el golpe de cada tecla.
-pub(crate) fn azar(t: i64) -> f32 {
-    let x = (t as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    (x >> 40) as f32 / (1u64 << 24) as f32
 }
 
 #[cfg(test)]
@@ -691,7 +446,7 @@ mod tests {
     use super::*;
 
     fn estado() -> Estado {
-        Estado::new(Paleta::desde_css(""), Bloqueo::default())
+        Estado::new(Paleta::desde_css(""))
     }
 
     #[test]
@@ -710,13 +465,9 @@ mod tests {
         );
         e.t_entrada = Some(0);
         let t = 10_000 * MS;
-        e.avanzar(t);
         assert!(!e.animando(t));
         e.aplicar(Cambio::Agregar { n: 1, t });
-        assert!(
-            e.animando(t + 5_000 * MS),
-            "con algo tipeado la onda ondula"
-        );
+        assert!(!e.animando(t + 5_000 * MS), "tipear no pide cuadros por sí solo");
     }
 
     #[test]
@@ -747,7 +498,6 @@ mod tests {
         e.aplicar(Cambio::Duena { id: 7, t: 100 * MS });
         assert_eq!(e.presencia(7, 100 * MS), 1.0);
         e.t_entrada = Some(0);
-        e.avanzar(10_000 * MS);
         assert!(!e.animando(10_000 * MS));
     }
 
@@ -767,7 +517,6 @@ mod tests {
         assert!(uno < 1.0 && dos > 0.0, "a mitad: las dos a medias");
         assert_eq!(a(&e, SALIDA_MS.max(ENTRADA_MS)), (0.0, 1.0));
         e.t_entrada = Some(0);
-        e.avanzar(t + 1_000 * MS);
         assert!(!e.animando(t + 1_000 * MS));
     }
 
@@ -816,11 +565,12 @@ mod tests {
     }
 
     #[test]
-    fn el_fallo_tiñe_el_anillo_y_tipear_lo_saca() {
+    fn el_fallo_tiñe_de_rojo_y_tipear_lo_saca() {
         let mut e = estado();
         e.aplicar(Cambio::Fallo { n: 1, t: 0 });
-        assert_eq!(e.anillo.a, [e.paleta.error; 2]);
+        assert_eq!(e.rojo.a, 1.0);
         e.aplicar(Cambio::Agregar { n: 1, t: 10 });
         assert_eq!(e.modo, Modo::Normal);
+        assert_eq!(e.rojo.a, 0.0);
     }
 }

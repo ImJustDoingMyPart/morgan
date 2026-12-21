@@ -164,7 +164,7 @@ impl Pintor {
                 // Lo que cambia sin animar: hay que pedir un cuadro igual.
                 let reloj = matches!(
                     c,
-                    Cambio::Reloj { .. } | Cambio::Aviso(_) | Cambio::Encima(_)
+                    Cambio::Reloj { .. } | Cambio::Aviso(_) | Cambio::Sesion { .. }
                 );
                 self.estado.aplicar(c);
                 if reloj {
@@ -204,7 +204,6 @@ impl Pintor {
     /// Después de cada vuelta del bucle: dibuja las salidas que lo necesitan y pueden.
     fn pintar(&mut self) {
         let t = ahora();
-        self.estado.avanzar(t);
         let anima = self.estado.animando(t);
         for i in 0..self.salidas.len() {
             let s = &self.salidas[i];
@@ -233,10 +232,7 @@ impl Pintor {
         let s = &mut salidas[i];
         let version = Rotulos::version_de(estado);
         if s.rotulos.as_ref().is_none_or(|r| r.version != version) {
-            let mut r = Rotulos::armar(textos, estado, s.escala as f32);
-            r.version = version;
-            sombras(gpu, &mut r, s.escala as f32);
-            s.rotulos = Some(r);
+            s.rotulos = Some(Rotulos::nuevo(version));
         }
         let Some(rot) = s.rotulos.as_mut() else {
             return false;
@@ -269,24 +265,6 @@ impl Pintor {
     }
 }
 
-/// Las sombras del texto necesitan la GPU: van acá y no en `Rotulos::armar`.
-fn sombras(gpu: &mut Gpu, r: &mut Rotulos, escala: f32) {
-    let capas = r.capas();
-    let hechas = std::array::from_fn(|i| {
-        let Some(l) = capas[i] else {
-            return Vec::new();
-        };
-        dibujo::sombras_de(i)
-            .iter()
-            .filter_map(|&(sigma, alfa, baja)| {
-                let (d, c, v) = (&gpu.device, &gpu.cola, &mut gpu.vello);
-                crate::sombra::hacer(d, c, v, l, sigma * escala, alfa).map(|s| (s, baja))
-            })
-            .collect()
-    });
-    r.sombras = hechas;
-}
-
 impl Dispatch<wl_callback::WlCallback, u32> for Pintor {
     fn event(
         p: &mut Self,
@@ -308,7 +286,6 @@ impl Dispatch<wl_callback::WlCallback, u32> for Pintor {
 mod tests {
     use super::*;
     use crate::escena::MS;
-    use morgan_ipc::bloqueo::Bloqueo;
 
     /// Una pantalla entera sin compositor, para mirarla: con un juego abierto no se puede
     /// levantar el anidado.
@@ -322,10 +299,10 @@ mod tests {
         let ruta = std::env::var_os("MORGAN_LOCK_CAPTURA").expect("MORGAN_LOCK_CAPTURA");
         let mut gpu = Gpu::sin_display("morgan-lock");
         let rutas = crate::perfil::Rutas::del_home().expect("HOME");
-        let mut e = Estado::new(crate::perfil::paleta(&rutas.tema), Bloqueo::default());
+        let mut e = Estado::new(crate::perfil::paleta(&rutas.tema));
         e.borde = match std::env::var("MORGAN_LOCK_SOMBRA") {
             Ok(id) => crate::escena::Borde::de(&id),
-            Err(_) => crate::perfil::estilo(&rutas.config).1,
+            Err(_) => crate::perfil::borde(&rutas.config),
         };
         e.aplicar(Cambio::Reloj {
             hora: "21".into(),
@@ -333,12 +310,50 @@ mod tests {
             fecha: "jueves 22 de octubre".into(),
         });
         let t = 10_000 * MS;
+        // Con MORGAN_LOCK_ESCENA: `escribe`, `fallo`, `datos` (la foto completa) o `greeter` (varias cuentas).
+        match std::env::var("MORGAN_LOCK_ESCENA").as_deref() {
+            Ok("escribe") => e.aplicar(Cambio::Agregar { n: 7, t: t - 3_000 * MS }),
+            Ok("fallo") => {
+                e.aplicar(Cambio::Agregar { n: 9, t: t - 3_000 * MS });
+                e.aplicar(Cambio::Mayus { si: true, t });
+                e.aplicar(Cambio::Fallo { n: 1, t: t - 200 * MS });
+            }
+            Ok("datos") => {
+                use morgan_ipc::foto::*;
+                e.foto = Foto {
+                    red: Some(Red { nombre: "Conexión cableada 1".into(), wifi: false }),
+                    bateria: Some(Bateria { porcentaje: 82, cargando: true }),
+                    teclado: Some("latam".into()),
+                    clima: Some(Clima { glifo: "\u{f0590}".into(), descripcion: "Parcialmente nublado".into(), temperatura: "24°".into() }),
+                    reproduccion: Some(Reproduccion { titulo: "Una canción larga de verdad".into(), artista: "Alguien".into(), reproduciendo: true }),
+                    avisos: vec![Aviso { app: "Discord".into(), cuantas: 3 }, Aviso { app: "Correo".into(), cuantas: 1 }],
+                };
+            }
+            Ok("greeter" | "canje") => {
+                // Como en el greeter real: el estado sale del bus del sistema de esta máquina.
+                e.foto = crate::sistema::tomar();
+                e.aplicar(Cambio::Elegir {
+                    usuarios: vec!["roberto".into(), "ana".into(), "lucía".into()],
+                    sesiones: vec!["Umbriel".into(), "Hyprland".into()],
+                    u: 0,
+                    s: 0,
+                });
+                // `canje`: la fila de «ana» tocada hace `MORGAN_LOCK_CANJE_MS` ms (200 por defecto:
+                // la cabecera nueva está subiendo).
+                if std::env::var("MORGAN_LOCK_ESCENA").as_deref() == Ok("canje") {
+                    let ms = std::env::var("MORGAN_LOCK_CANJE_MS")
+                        .ok()
+                        .and_then(|v| v.parse::<i64>().ok())
+                        .unwrap_or(200);
+                    e.aplicar(Cambio::Canje { fila: 0, t: t - ms * MS });
+                }
+            }
+            _ => {}
+        }
         e.t_entrada = Some(0);
-        e.avanzar(t);
         let fondo = crate::perfil::cargar_fondo(&rutas.fondo);
         let mut textos = Textos::new();
-        let mut rot = Rotulos::armar(&mut textos, &e, 1.0);
-        sombras(&mut gpu, &mut rot, 1.0);
+        let mut rot = Rotulos::nuevo(Rotulos::version_de(&e));
         let (w, h) = (2560, 1440);
         let mut escena = Scene::new();
         dibujo::pintar(
@@ -359,7 +374,7 @@ mod tests {
             (w, h),
             vello::peniko::Color::BLACK,
         ));
-        let px = crate::sombra::leer(&gpu.device, &gpu.cola, &tex, w, h).unwrap();
+        let px = morgan_motor::gpu::leer(&gpu.device, &gpu.cola, &tex, w, h).unwrap();
         let f = std::io::BufWriter::new(std::fs::File::create(ruta).unwrap());
         let mut enc = png::Encoder::new(f, w, h);
         enc.set_color(png::ColorType::Rgba);

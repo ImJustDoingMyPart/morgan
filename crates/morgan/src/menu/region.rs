@@ -154,12 +154,12 @@ fn de_salida(ids: &[String], salida: &str) -> Vec<Locale> {
             let nombre = match (lengua, campo(1)) {
                 ("", _) => id.clone(),
                 (lengua, "") => mayuscula(lengua),
-                (lengua, pais) => format!("{} ({pais})", mayuscula(lengua)),
+                (lengua, pais) => format!("{} ({pais})", mayuscula(lengua)), // no-tr
             };
             let numero = format!("1{}234{}5", campo(3), campo(2));
             let muestra = match campo(4) {
                 "" => String::new(),
-                fecha => format!("{fecha} · {numero}"),
+                fecha => format!("{fecha} · {numero}"), // no-tr
             };
             Locale {
                 id: id.clone(),

@@ -231,6 +231,11 @@ impl Mpris {
     }
 }
 
+/// Lo que suena ahora, sin quedarse escuchando (la foto del bloqueo).
+pub async fn ahora() -> Option<Reproduccion> {
+    leer(&Connection::session().await.ok()?).await.ok().flatten()
+}
+
 async fn leer(conn: &Connection) -> zbus::Result<Option<Reproduccion>> {
     let dbus = zbus::fdo::DBusProxy::new(conn).await?;
     let mut candidatos = Vec::new();

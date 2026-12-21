@@ -3,8 +3,8 @@
 #[macro_use]
 extern crate morgan_idioma;
 
-pub mod bloqueo;
 pub mod compositor;
+pub mod foto;
 pub mod hyprland;
 pub mod monitores;
 pub mod umbriel;

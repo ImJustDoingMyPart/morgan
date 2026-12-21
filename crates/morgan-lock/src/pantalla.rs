@@ -37,17 +37,16 @@ use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use wayland_client::{Connection, QueueHandle};
 
-use morgan_ipc::bloqueo::Bloqueo;
 
 use crate::clave::Clave;
-use crate::dibujo::{ANCHO_FLECHA, Y_CAMPO, Y_RENGLON};
-use crate::eleccion::{AVANCE_MS, Eleccion, Paso, Que, Zona};
+use crate::eleccion::Eleccion;
 use crate::escena::{
-    ALTO, ANCHO, Borde, Cambio, DESTELLO_MS, ENTRADA_MS, Estado, FALLO_MS, Paleta, SALIDA_MS, ahora,
+    Borde, Cambio, DESTELLO_MS, ENTRADA_MS, Estado, FALLO_MS, Paleta, SALIDA_MS, ahora,
 };
 use crate::logind::Logind;
 use crate::perfil::{self, Rutas};
 use crate::pintor::{self, Hilo, Orden};
+use crate::tarjetas;
 use crate::verificar::{Resultado, Verificador};
 use crate::xray;
 
@@ -128,10 +127,9 @@ pub fn correr(a: Ajustes) -> ExitCode {
         .as_ref()
         .map(|r| perfil::paleta(&r.tema))
         .unwrap_or_else(|| Paleta::desde_css(""));
-    let (estilo, borde) = rutas
+    let borde = rutas
         .as_ref()
-        .map(|r| perfil::estilo(&r.config))
-        .unwrap_or((Bloqueo::default(), Borde::Sombra));
+        .map_or(Borde::Sombra, |r| perfil::borde(&r.config));
 
     let eleccion = a
         .eleccion
@@ -154,8 +152,16 @@ pub fn correr(a: Ajustes) -> ExitCode {
     });
     xray::poner(cruzado);
 
-    let mut estado = Estado::new(paleta, estilo);
+    let mut estado = Estado::new(paleta);
     estado.borde = borde;
+    // El bloqueo lee la foto que dejó morgan; el greeter, sin morgan, pide su estado al sistema.
+    if eleccion.is_none() {
+        if let Some(f) = morgan_ipc::foto::ruta().and_then(|r| morgan_ipc::foto::leer(&r)) {
+            estado.foto = f;
+        }
+    } else {
+        estado.foto = crate::sistema::tomar();
+    }
     if let Some(el) = &eleccion {
         estado.aplicar(Cambio::Elegir {
             usuarios: el.usuarios.clone(),
@@ -164,6 +170,7 @@ pub fn correr(a: Ajustes) -> ExitCode {
             s: el.s,
         });
     }
+    let filas_estado = tarjetas::filas_estado(&estado.foto);
     let pintor = pintor::lanzar(conn.clone(), estado, fondo);
 
     let mut app = App {
@@ -188,7 +195,6 @@ pub fn correr(a: Ajustes) -> ExitCode {
         fallos: 0,
         generacion: 0,
         saliendo: false,
-        estilo,
         verificador: Some(a.verificador),
         cursor: if eleccion.is_some() {
             CursorShapeManager::bind(&globales, &qh).ok()
@@ -197,8 +203,8 @@ pub fn correr(a: Ajustes) -> ExitCode {
         },
         forma: None,
         eleccion,
-        avanzando: false,
-        encima: None,
+        filas_estado,
+        encima: false,
         puntero_en: None,
         serial_puntero: 0,
         avisos,
@@ -225,14 +231,8 @@ pub fn correr(a: Ajustes) -> ExitCode {
     for s in app.salidas.outputs().collect::<Vec<_>>() {
         app.cubrir(s);
     }
-    // Sin nada que elegir, la cuenta y la sesión ya están.
-    if app
-        .eleccion
-        .as_ref()
-        .is_some_and(|e| e.actual() == Paso::Clave)
-    {
-        app.cuenta_elegida();
-    }
+    // La cuenta y la sesión ya están elegidas desde el principio.
+    app.cuenta_elegida();
     app.reloj();
 
     WaylandSource::new(conn, cola)
@@ -278,7 +278,6 @@ struct App {
     generacion: u64,
     /// Ya empezó la salida: un segundo pedido no desbloquea dos veces.
     saliendo: bool,
-    estilo: Bloqueo,
     /// En su hilo mientras verifica (`ocupado`).
     verificador: Option<Box<dyn Verificador>>,
     avisos: Sender<Aviso>,
@@ -299,9 +298,11 @@ struct App {
     forma: Option<WpCursorShapeDeviceV1>,
     /// El mismo modelo que el render, sin animar: qué paso es y qué está elegido.
     eleccion: Option<Eleccion>,
-    /// Entre el destello y el cambio de paso: no se acepta otro.
-    avanzando: bool,
-    encima: Option<Zona>,
+    /// Las filas de la tarjeta de estado del greeter: del tamaño de la columna depende dónde
+    /// cae cada tarjeta, y con eso lo que se toca.
+    filas_estado: u8,
+    /// El puntero está sobre algo que se toca.
+    encima: bool,
     /// La superficie y el punto (lógico) del puntero.
     puntero_en: Option<(u32, f64, f64)>,
     serial_puntero: u32,
@@ -423,27 +424,15 @@ impl App {
     }
 
     fn tecla(&mut self, ev: KeyEvent) {
-        let paso = self.eleccion.as_ref().map(Eleccion::actual);
-        // Al registro del greeter, solo las teclas de los pasos de elegir: nunca las de la clave.
-        if self.greeter && matches!(paso, Some(Paso::Elegir(_))) {
-            let estado = if self.saliendo || self.ocupado || self.avanzando {
-                " (ignorada: ocupada)"
-            } else {
-                ""
-            };
-            eprintln!("morgan-greet: tecla {:?}{estado}", ev.keysym);
-        }
-        if self.saliendo || self.ocupado || self.avanzando {
+        if self.saliendo || self.ocupado {
             return;
         }
-        if let Some(paso) = paso {
-            match paso {
-                Paso::Elegir(q) => return self.tecla_eleccion(q, ev.keysym),
-                // Con el campo vacío, Escape vuelve un paso.
-                Paso::Clave if ev.keysym == Keysym::Escape && self.clave.is_empty() => {
-                    return self.volver(None);
-                }
-                Paso::Clave => {}
+        if self.eleccion.is_some() {
+            let n = self.eleccion.as_ref().map_or(0, |e| e.otras.len());
+            match ev.keysym {
+                Keysym::Tab | Keysym::Down if n > 0 => return self.intercambiar(0),
+                Keysym::Up if n > 0 => return self.intercambiar(n - 1),
+                _ => {}
             }
         }
         let antes = self.clave.len();
@@ -474,71 +463,15 @@ impl App {
         }
     }
 
-    fn tecla_eleccion(&mut self, q: Que, k: Keysym) {
-        match k {
-            Keysym::Left | Keysym::KP_Left => self.girar(q, -1),
-            Keysym::Right | Keysym::KP_Right => self.girar(q, 1),
-            Keysym::Return | Keysym::KP_Enter => self.avanzar(),
-            Keysym::Escape | Keysym::BackSpace => self.volver(None),
-            _ => {}
-        }
-    }
-
-    fn girar(&mut self, q: Que, d: i32) {
-        let Some(el) = &mut self.eleccion else { return };
-        let i = el.lista(q).1 as i32 + d;
+    /// La cuenta de la fila `fila` pasa arriba y la de arriba ocupa su lugar. Lo
+    /// tipeado se pierde: era la clave de la otra.
+    fn intercambiar(&mut self, fila: usize) {
         let t = ahora();
-        if i >= 0 && el.girar(q, i as usize, t) {
-            self.pintor.cambio(Cambio::Girar {
-                que: q,
-                i: i as usize,
-                t,
-            });
-        }
-    }
-
-    /// El destello y, cuando el anillo se completó, el paso siguiente.
-    fn avanzar(&mut self) {
-        if self.avanzando
-            || self
-                .eleccion
-                .as_ref()
-                .is_none_or(|e| e.actual() == Paso::Clave)
-        {
-            return;
-        }
-        self.avanzando = true;
-        self.pintor.cambio(Cambio::Avance { t: ahora() });
-        let _ = self.bucle.insert_source(
-            Timer::from_duration(Duration::from_millis(AVANCE_MS as u64)),
-            |_, _, app| {
-                app.avanzando = false;
-                if let Some(el) = &mut app.eleccion {
-                    let (k, t) = (el.paso + 1, ahora());
-                    el.ir(k, t);
-                    app.pintor.cambio(Cambio::Ir { paso: el.paso, t });
-                    if el.actual() == Paso::Clave {
-                        app.cuenta_elegida();
-                    }
-                }
-                app.refrescar_encima();
-                TimeoutAction::Drop
-            },
-        );
-    }
-
-    /// Al paso `k`, o al anterior. Lo tipeado se pierde.
-    fn volver(&mut self, k: Option<usize>) {
         let Some(el) = &mut self.eleccion else { return };
-        let Some(k) = k.or_else(|| el.paso.checked_sub(1)) else {
-            return;
-        };
-        if k >= el.paso {
+        if !el.intercambiar(fila, t) {
             return;
         }
-        let t = ahora();
-        el.ir(k, t);
-        self.pintor.cambio(Cambio::Ir { paso: k, t });
+        self.pintor.cambio(Cambio::Canje { fila, t });
         if !self.clave.is_empty() {
             self.clave.vaciar();
             self.pintor.cambio(Cambio::Vaciar { t });
@@ -546,7 +479,31 @@ impl App {
         if matches!(self.fallos, 1..) {
             self.normal();
         }
-        self.refrescar_encima();
+        self.cuenta_elegida();
+    }
+
+    /// La sesión siguiente, y vuelve a la primera después de la última.
+    fn siguiente_sesion(&mut self) {
+        let Some(el) = &mut self.eleccion else { return };
+        if let Some(i) = el.siguiente_sesion() {
+            self.pintor.cambio(Cambio::Sesion { i });
+            self.cuenta_elegida();
+        }
+    }
+
+    /// Qué tarjeta toca el puntero en `(x, y)` de la salida `id`.
+    fn toque(&self, id: u32, x: f64, y: f64) -> Option<tarjetas::Toque> {
+        let el = self.eleccion.as_ref()?;
+        if Some(id) != self.duena {
+            return None;
+        }
+        let (w, h) = self.superficies.iter().find(|s| s.id == id)?.tam;
+        tarjetas::toque(
+            (w as f32, h as f32),
+            el.otras.len(),
+            self.filas_estado,
+            (x as f32, y as f32),
+        )
     }
 
     /// La cuenta y la sesión quedaron: el verificador se entera antes de la primera clave.
@@ -556,83 +513,30 @@ impl App {
         }
     }
 
-    /// Qué hay bajo el puntero, en la superficie que muestra el contenido.
-    fn zona(&self, id: u32, x: f64, y: f64) -> Option<Zona> {
-        let el = self.eleccion.as_ref()?;
-        if Some(id) != self.duena {
-            return None;
-        }
-        let (w, h) = self.superficies.iter().find(|s| s.id == id)?.tam;
-        let (w, h) = (w as f64, h as f64);
-        let (ancho, alto) = (ANCHO as f64, ALTO as f64);
-        let x0 = (w / 2.0 - ancho / 2.0).round();
-        let y0 = (h / 2.0 - Y_CAMPO - alto / 2.0).round();
-        if (x0..x0 + ancho).contains(&x) && (y0..y0 + alto).contains(&y) {
-            let Paso::Elegir(q) = el.actual() else {
-                return None;
-            };
-            let (lista, i) = el.lista(q);
-            return if x < x0 + ANCHO_FLECHA {
-                (i > 0).then_some(Zona::Antes)
-            } else if x >= x0 + ancho - ANCHO_FLECHA {
-                (i + 1 < lista.len()).then_some(Zona::Despues)
-            } else {
-                Some(Zona::Centro)
-            };
-        }
-        let yr = y0 - Y_RENGLON;
-        if (y - yr).abs() <= 14.0 {
-            let cx = w / 2.0;
-            let q = if (cx - 240.0..cx - 6.0).contains(&x) {
-                Que::Usuario
-            } else if (cx + 6.0..cx + 240.0).contains(&x) {
-                Que::Sesion
-            } else {
-                return None;
-            };
-            return el.miga_vuelve(q).map(|_| Zona::Miga(q));
-        }
-        None
-    }
-
     fn refrescar_encima(&mut self) {
-        let z = self.puntero_en.and_then(|(id, x, y)| self.zona(id, x, y));
-        let z = if self.avanzando || self.ocupado || self.saliendo {
-            None
-        } else {
-            z
-        };
+        let z = !(self.ocupado || self.saliendo)
+            && self
+                .puntero_en
+                .is_some_and(|(id, x, y)| self.toque(id, x, y).is_some());
         if z != self.encima {
-            if z.is_some() != self.encima.is_some()
-                && let Some(f) = &self.forma
-            {
-                let forma = if z.is_some() {
-                    Shape::Pointer
-                } else {
-                    Shape::Default
-                };
+            if let Some(f) = &self.forma {
+                let forma = if z { Shape::Pointer } else { Shape::Default };
                 f.set_shape(self.serial_puntero, forma);
             }
             self.encima = z;
-            self.pintor.cambio(Cambio::Encima(z));
         }
     }
 
     fn click(&mut self) {
-        if self.saliendo || self.ocupado || self.avanzando {
+        if self.saliendo || self.ocupado {
             return;
         }
-        let Some(el) = &self.eleccion else { return };
-        let actual = el.actual();
-        match (self.encima, actual) {
-            (Some(Zona::Antes), Paso::Elegir(q)) => self.girar(q, -1),
-            (Some(Zona::Despues), Paso::Elegir(q)) => self.girar(q, 1),
-            (Some(Zona::Centro), Paso::Elegir(_)) => self.avanzar(),
-            (Some(Zona::Miga(q)), _) => {
-                let k = el.miga_vuelve(q);
-                self.volver(k);
+        if let Some((id, x, y)) = self.puntero_en {
+            match self.toque(id, x, y) {
+                Some(tarjetas::Toque::Cuenta(i)) => self.intercambiar(i),
+                Some(tarjetas::Toque::Sesion) => self.siguiente_sesion(),
+                None => {}
             }
-            _ => {}
         }
         self.refrescar_encima();
     }
@@ -671,9 +575,8 @@ impl App {
         self.saliendo = true;
         xray::poner_luego(true);
         self.pintor.cambio(Cambio::Acierto { t: ahora() });
-        let destello = if self.estilo.destello { DESTELLO_MS } else { 0 };
         let _ = self.bucle.insert_source(
-            Timer::from_duration(Duration::from_millis((destello + SALIDA_MS) as u64)),
+            Timer::from_duration(Duration::from_millis((DESTELLO_MS + SALIDA_MS) as u64)),
             |_, _, app| {
                 app.soltar();
                 TimeoutAction::Drop
@@ -1119,9 +1022,7 @@ impl PointerHandler for App {
                         None => puntero.set_cursor(serial, None, 0, 0),
                     }
                     // La forma recién puesta es la de siempre: lo de encima se recalcula.
-                    if self.encima.take().is_some() {
-                        self.pintor.cambio(Cambio::Encima(None));
-                    }
+                    self.encima = false;
                     self.serial_puntero = serial;
                     // El contenido sigue al puntero (`escena::Presencia`).
                     if let Some(id) = id {

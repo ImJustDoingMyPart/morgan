@@ -1,0 +1,991 @@
+//! Las tarjetas del bloqueo y del greeter (boceto N, Roberto, 2026-12-21): dibuja lo que
+//! `bento.rs` coloca. Reloj, calendario, la cuenta con la clave, sesión y energía; estado,
+//! clima, reproducción y avisos esperan a los datos (etapa 3 de `TAREAS.md`).
+//!
+//! Todo se mide en píxeles lógicos de la escala de `bento` y se multiplica por una sola
+//! constante (`k`: la escala de la salida por `bento::factor`). Los textos se arman ya a ese
+//! tamaño, para que el hinting caiga en píxeles de verdad.
+
+use std::collections::HashMap;
+
+use vello::Scene;
+use vello::kurbo::{Affine, Circle, Rect, RoundedRect};
+use vello::peniko::{BlendMode, Fill, Gradient};
+
+use crate::bento::{self, Caja, Pieza};
+use crate::dibujo;
+use crate::escena::{Color, Estado, Modo, Paleta, con_alfa, mezclar, seg};
+use crate::perfil;
+use crate::texto::{self, Textos};
+use morgan_ipc::foto::Foto;
+use morgan_motor::color::pincel;
+
+const NEGRITA: f32 = 700.0;
+/// Glifos de JetBrainsMono Nerd Font.
+const G_CANDADO: &str = "\u{f033e}";
+const G_OJO: &str = "\u{f0208}";
+const G_MAYUS: &str = "\u{f0632}";
+const G_PANTALLA: &str = "\u{f0379}";
+const G_FLECHA: &str = "\u{f0140}";
+const G_SUSPENDER: &str = "\u{f0904}";
+const G_REINICIAR: &str = "\u{f0709}";
+const G_APAGAR: &str = "\u{f0425}";
+const G_WIFI: &str = "\u{f05a9}";
+const G_CABLE: &str = "\u{f0200}";
+const G_BATERIA: &str = "\u{f0079}";
+const G_CARGANDO: &str = "\u{f0084}";
+const G_TECLADO: &str = "\u{f030c}";
+const G_PLAY: &str = "\u{f040a}";
+const G_PAUSA: &str = "\u{f03e4}";
+const G_CAMPANA: &str = "\u{f009a}";
+
+/// Los puntos de la clave: 10 de diámetro con 4 de margen a cada lado.
+const PUNTO: f32 = 5.0;
+const PASO_PUNTO: f32 = 18.0;
+/// El cursor de la clave.
+const CURSOR_ANCHO: f32 = 3.0;
+const CURSOR_ALTO: f32 = 24.0;
+/// Un ciclo del cursor, en segundos.
+const CURSOR_CICLO: f32 = 1.1;
+
+/// Lo que se toca en el greeter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Toque {
+    /// La fila `i` de las otras cuentas: intercambia.
+    Cuenta(usize),
+    /// La fila de la sesión: pasa a la siguiente.
+    Sesion,
+}
+
+/// Qué hay en `(x, y)` (píxeles lógicos de la salida, de `ancho` × `alto`) en el greeter, con
+/// la misma disposición que `pintar`.
+pub fn toque(
+    (ancho, alto): (f32, f32),
+    otras: usize,
+    estado: u8,
+    (x, y): (f32, f32),
+) -> Option<Toque> {
+    let semanas = Mes::ahora().semanas();
+    let cols = columnas(
+        bento::greeter(semanas, otras.min(255) as u8, estado),
+        &Foto::default(),
+    );
+    let factor = bento::factor(ancho, alto);
+    let (x, y) = (x / factor, y / factor);
+    let dentro = |c: Caja| (c.x..c.der()).contains(&x) && (c.y..c.abajo()).contains(&y);
+    for (pieza, caja) in bento::colocar(&cols, ancho / factor, alto / factor, 1.0) {
+        match pieza {
+            Pieza::Cuenta { .. } => {
+                if let Some(i) = (0..otras).find(|&i| dentro(bento::otra(caja, i))) {
+                    return Some(Toque::Cuenta(i));
+                }
+            }
+            Pieza::Sesion if dentro(fila_en(caja, bajo_etiqueta(caja), 0)) => {
+                return Some(Toque::Sesion);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Las que se dibujan: las de datos solo si la foto los trae.
+fn dibujada(p: Pieza, f: &Foto) -> bool {
+    match p {
+        Pieza::Clima => f.clima.is_some(),
+        Pieza::Reproduccion => f.reproduccion.is_some(),
+        Pieza::Estado { filas } | Pieza::Avisos { filas } => filas > 0,
+        _ => true,
+    }
+}
+
+/// Las columnas de lo que se dibuja, sin las vacías.
+fn columnas(todas: bento::Columnas, f: &Foto) -> bento::Columnas {
+    todas
+        .into_iter()
+        .map(|c| {
+            c.into_iter()
+                .filter(|&p| dibujada(p, f))
+                .collect::<Vec<_>>()
+        })
+        .filter(|c| !c.is_empty())
+        .collect()
+}
+
+/// Las filas de la tarjeta de estado: red, batería y teclado, las que haya.
+pub fn filas_estado(f: &Foto) -> u8 {
+    f.red.is_some() as u8 + f.bateria.is_some() as u8 + f.teclado.is_some() as u8
+}
+
+/// Las apps que se listan en los avisos; el resto no entra en la tarjeta.
+const AVISOS_MAX: usize = 3;
+
+fn filas_avisos(f: &Foto) -> u8 {
+    f.avisos.len().min(AVISOS_MAX) as u8
+}
+
+/// Un texto que no entra se corta con «…»: una fila de 320 de ancho no crece.
+fn recortar(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let mut r: String = s.chars().take(max.saturating_sub(1)).collect();
+    r.push('…');
+    r
+}
+
+/// El mes en curso: lo que el calendario necesita, calculado una vez por juego de textos.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mes {
+    /// «DICIEMBRE 2026».
+    pub titulo: String,
+    /// Las iniciales de lunes a domingo.
+    pub iniciales: [String; 7],
+    /// Cuántos huecos hay antes del 1 (0 si cae lunes).
+    pub hueco: u8,
+    pub dias: u8,
+    pub hoy: u8,
+}
+
+impl Mes {
+    pub fn ahora() -> Self {
+        let (mut tm, _) = perfil::tm_local();
+        let (anio, mes, hoy) = (tm.tm_year + 1900, tm.tm_mon as u32 + 1, tm.tm_mday as u8);
+        let titulo = perfil::formato(&tm, c"%B %Y").to_uppercase();
+        let iniciales = std::array::from_fn(|i| {
+            tm.tm_wday = (i as i32 + 1) % 7;
+            perfil::formato(&tm, c"%a")
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_default()
+        });
+        Mes {
+            titulo,
+            iniciales,
+            hueco: dia_de_semana(anio, mes, 1),
+            dias: dias_del_mes(anio, mes),
+            hoy,
+        }
+    }
+
+    /// Las filas de días que ocupa el mes.
+    pub fn semanas(&self) -> u8 {
+        (self.hueco + self.dias).div_ceil(7)
+    }
+}
+
+fn dias_del_mes(anio: i32, mes: u32) -> u8 {
+    match mes {
+        2 if (anio % 4 == 0 && anio % 100 != 0) || anio % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// 0 es lunes y 6 domingo (Sakamoto).
+fn dia_de_semana(anio: i32, mes: u32, dia: u32) -> u8 {
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if mes < 3 { anio - 1 } else { anio };
+    let domingo0 = (y + y / 4 - y / 100 + y / 400 + T[mes as usize - 1] + dia as i32).rem_euclid(7);
+    ((domingo0 + 6) % 7) as u8
+}
+
+/// Los textos ya armados (por texto, tamaño, grosor y escala) y el mes.
+#[derive(Default)]
+pub struct Cache {
+    textos: HashMap<(String, u32, u32, u32), parley::Layout<u8>>,
+    mes: Option<Mes>,
+}
+
+struct Trazo<'a> {
+    s: &'a mut Scene,
+    cache: &'a mut Cache,
+    textos: &'a mut Textos,
+    p: &'a Paleta,
+    /// Píxeles del buffer por píxel de la escala de `bento`.
+    k: f64,
+}
+
+impl Trazo<'_> {
+    fn tr(&self) -> Affine {
+        Affine::scale(self.k)
+    }
+
+    fn rect(&mut self, c: Caja, dx: f32, radio: f32, color: Color) {
+        let r = RoundedRect::new(
+            (c.x + dx) as f64,
+            c.y as f64,
+            (c.der() + dx) as f64,
+            c.abajo() as f64,
+            radio as f64,
+        );
+        self.s
+            .fill(Fill::NonZero, self.tr(), pincel(&color), None, &r);
+    }
+
+    /// El degradé de acento en diagonal (135°) de una caja.
+    fn degrade(&mut self, c: Caja, dx: f32, radio: f32) {
+        let r = RoundedRect::new(
+            (c.x + dx) as f64,
+            c.y as f64,
+            (c.der() + dx) as f64,
+            c.abajo() as f64,
+            radio as f64,
+        );
+        let g = Gradient::new_linear(
+            ((c.x + dx) as f64, c.y as f64),
+            ((c.der() + dx) as f64, c.abajo() as f64),
+        )
+        .with_stops([pincel(&self.p.primary), pincel(&self.p.tertiary)].as_slice());
+        self.s.fill(Fill::NonZero, self.tr(), &g, None, &r);
+    }
+
+    /// Lo que dibuja `f`, a la opacidad `alfa`. `caja` es el lugar de lo que se dibuja y `dy`
+    /// cuánto se corre hacia abajo (para que la capa lo recorte entero).
+    fn con_capa(&mut self, caja: Caja, dy: f32, alfa: f32, f: impl FnOnce(&mut Self)) {
+        if alfa <= 0.001 {
+            return;
+        }
+        if alfa >= 0.999 {
+            return f(self);
+        }
+        let r = Rect::new(
+            caja.x as f64 - 4.0,
+            caja.y as f64 - 4.0,
+            caja.der() as f64 + 4.0,
+            (caja.abajo() + dy.max(0.0)) as f64 + 4.0,
+        );
+        let tr = self.tr();
+        self.s
+            .push_layer(Fill::NonZero, BlendMode::default(), alfa, tr, &r);
+        f(self);
+        self.s.pop_layer();
+    }
+
+    /// Un texto con su borde izquierdo (`ancla` 0), su centro (0,5) o su borde derecho (1) en
+    /// `x` y centrado en vertical en `y`, ambos de la escala de `bento`.
+    #[allow(clippy::too_many_arguments)]
+    fn texto(&mut self, txt: &str, px: f32, peso: f32, color: Color, x: f32, y: f32, ancla: f64) {
+        if txt.is_empty() {
+            return;
+        }
+        let clave = (
+            txt.to_owned(),
+            (px * 100.0) as u32,
+            peso as u32,
+            (self.k * 100.0) as u32,
+        );
+        let textos = &mut *self.textos;
+        let k = self.k as f32;
+        let l = self
+            .cache
+            .textos
+            .entry(clave)
+            .or_insert_with(|| textos.armar_con_peso(&[(txt, 0)], px, peso, k));
+        let (w, h) = texto::caja(l);
+        let esq = (
+            (x as f64 * self.k - w * ancla).round(),
+            (y as f64 * self.k - h / 2.0).round(),
+        );
+        texto::dibujar_en(self.s, l, Affine::translate(esq), |_| color, 1.0);
+    }
+
+    /// Un glifo centrado en una caja de `ICONO_CAJA`.
+    fn icono(&mut self, g: &str, color: Color, caja: Caja) {
+        self.texto(
+            g,
+            bento::ICONO,
+            400.0,
+            color,
+            caja.x + caja.w / 2.0,
+            caja.y + caja.h / 2.0,
+            0.5,
+        );
+    }
+
+    /// La etiqueta de una tarjeta, arriba a la izquierda.
+    fn etiqueta(&mut self, c: Caja, txt: &str) {
+        let y = c.y + bento::RELLENO + bento::linea(bento::T_ETIQUETA) / 2.0;
+        let color = self.p.on_surface_variant;
+        self.texto(
+            &txt.to_uppercase(),
+            bento::T_ETIQUETA,
+            400.0,
+            color,
+            c.x + bento::RELLENO,
+            y,
+            0.0,
+        );
+    }
+
+    /// Una fila de 56 con un cuadrado de ícono a la izquierda.
+    fn fila(&mut self, c: Caja, dx: f32) -> Caja {
+        let tinta = con_alfa(&self.p.on_surface, 0.06);
+        self.rect(c, dx, bento::RADIO_FILA, tinta);
+        Caja {
+            x: c.x + dx + 8.0,
+            y: c.y + (c.h - bento::ICONO_CAJA) / 2.0,
+            w: bento::ICONO_CAJA,
+            h: bento::ICONO_CAJA,
+        }
+    }
+}
+
+/// Dónde empieza lo que va debajo de la etiqueta de una tarjeta.
+fn bajo_etiqueta(c: Caja) -> f32 {
+    c.y + bento::RELLENO + bento::linea(bento::T_ETIQUETA) + 12.0
+}
+
+/// La fila `i` (de 56, a 8 de la anterior) a partir de `y0`, con el ancho de lo de adentro.
+fn fila_en(c: Caja, y0: f32, i: u8) -> Caja {
+    Caja {
+        x: c.x + bento::RELLENO,
+        y: y0 + i as f32 * (bento::FILA + bento::ESPACIO_FILA),
+        w: c.w - 2.0 * bento::RELLENO,
+        h: bento::FILA,
+    }
+}
+
+/// Lo que se ve en la tarjeta de la cuenta en un instante.
+struct Cuenta {
+    nombre: String,
+    /// Lo que baja la cabecera y cuánto se ve (el intercambio de cuentas).
+    dy: f32,
+    alfa: f32,
+    /// Las de abajo, en su orden, con cuánto se ve cada una.
+    otras: Vec<(String, f32)>,
+    sesion: Option<String>,
+}
+
+fn cuenta(e: &Estado, t: i64) -> Cuenta {
+    match &e.eleccion {
+        Some(el) => {
+            let nombre = |i: usize| el.usuarios.get(i).cloned().unwrap_or_default();
+            let (arriba, dy, alfa) = el.cabecera(t);
+            Cuenta {
+                nombre: nombre(arriba),
+                dy,
+                alfa,
+                otras: (0..el.otras.len())
+                    .map(|i| {
+                        let (u, a) = el.fila(i, t);
+                        (nombre(u), a)
+                    })
+                    .collect(),
+                sesion: el.sesiones.get(el.s).cloned(),
+            }
+        }
+        None => Cuenta {
+            nombre: std::env::var("USER").unwrap_or_default(),
+            dy: 0.0,
+            alfa: 1.0,
+            otras: Vec::new(),
+            sesion: None,
+        },
+    }
+}
+
+fn inicial(nombre: &str) -> String {
+    nombre
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_default()
+}
+
+/// Cuántos puntos caben en la caja de la clave.
+const PUNTOS_MAX: usize = 11;
+
+/// Todas las tarjetas de una salida de `(ancho, alto)` lógicos.
+pub fn pintar(
+    s: &mut Scene,
+    e: &Estado,
+    rot: &mut dibujo::Rotulos,
+    textos: &mut Textos,
+    (ancho, alto): (u32, u32),
+    escala: f64,
+    t: i64,
+) {
+    let mes = rot.tarjetas.mes.get_or_insert_with(Mes::ahora).clone();
+    let c = cuenta(e, t);
+    let semanas = mes.semanas();
+    let todas = if e.eleccion.is_some() {
+        bento::greeter(semanas, c.otras.len().min(255) as u8, filas_estado(&e.foto))
+    } else {
+        bento::bloqueo(semanas, filas_estado(&e.foto), filas_avisos(&e.foto))
+    };
+    let cols = columnas(todas, &e.foto);
+    // El bloque se arma y se centra en la escala de `bento` (la pantalla dividida por el
+    // factor) y `k` lo agranda todo junto.
+    let factor = bento::factor(ancho as f32, alto as f32);
+    let cajas = bento::colocar(&cols, ancho as f32 / factor, alto as f32 / factor, 1.0);
+    let mut tz = Trazo {
+        s,
+        cache: &mut rot.tarjetas,
+        textos,
+        p: &e.paleta,
+        k: escala * factor as f64,
+    };
+    for (pieza, caja) in cajas {
+        tarjeta(&mut tz, e, &c, &mes, pieza, caja, t);
+    }
+}
+
+fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja: Caja, t: i64) {
+    let p = *tz.p;
+    // La cuenta sacude con el fallo.
+    let dx = match pieza {
+        Pieza::Cuenta { .. } => {
+            morgan_motor::curva::sacudida(seg(t - e.t_fallo) / 0.42)
+        }
+        _ => 0.0,
+    };
+    let fondo = con_alfa(&p.surface_container, 0.86);
+    if matches!(pieza, Pieza::Cuenta { .. }) {
+        let r = Rect::new(
+            (caja.x + dx) as f64,
+            caja.y as f64,
+            (caja.der() + dx) as f64,
+            caja.abajo() as f64,
+        );
+        morgan_motor::forma::sombra(
+            tz.s,
+            tz.tr(),
+            r,
+            bento::RADIO_TARJETA as f64,
+            [0.0, 0.0, 0.0, 0.5],
+            (0.0, 24.0),
+            0.0,
+            32.0,
+        );
+    }
+    tz.rect(caja, dx, bento::RADIO_TARJETA, fondo);
+    if matches!(pieza, Pieza::Cuenta { .. }) {
+        let fuera = RoundedRect::new(
+            0.0,
+            0.0,
+            caja.w as f64,
+            caja.h as f64,
+            bento::RADIO_TARJETA as f64,
+        );
+        let tr = tz.tr() * Affine::translate(((caja.x + dx) as f64, caja.y as f64));
+        let par = if e.modo == Modo::Normal || e.rojo.valor(t) <= 0.01 {
+            [p.primary, p.tertiary]
+        } else {
+            let r = e.rojo.valor(t);
+            [
+                mezclar(&p.primary, &p.error, r),
+                mezclar(&p.tertiary, &p.error, r),
+            ]
+        };
+        dibujo::anillo_bicolor(tz.s, tr, &par, &fuera);
+    }
+
+    let izq = caja.x + bento::RELLENO;
+    match pieza {
+        Pieza::Reloj => {
+            let hora = format!("{}:{}", e.hora, e.minutos);
+            let y = caja.y + bento::RELLENO + bento::linea(bento::T_RELOJ) / 2.0;
+            tz.texto(&hora, bento::T_RELOJ, NEGRITA, p.on_surface, izq, y, 0.0);
+            let y = caja.y
+                + bento::RELLENO
+                + bento::linea(bento::T_RELOJ)
+                + 8.0
+                + bento::linea(bento::T_TITULO) / 2.0;
+            tz.texto(&e.fecha, bento::T_TITULO, 400.0, p.on_surface, izq, y, 0.0);
+        }
+        Pieza::Calendario { .. } => calendario(tz, mes, caja),
+        Pieza::Cuenta { .. } => cabecera_y_clave(tz, e, c, caja, dx, t),
+        Pieza::Sesion => {
+            tz.etiqueta(caja, tr!("Sesión"));
+            let f = fila_en(caja, bajo_etiqueta(caja), 0);
+            let ico = tz.fila(f, 0.0);
+            tz.degrade(ico, 0.0, bento::RADIO_FILA);
+            tz.icono(G_PANTALLA, p.surface, ico);
+            let nombre = c.sesion.as_deref().unwrap_or("");
+            tz.texto(
+                nombre,
+                bento::T_CUERPO,
+                400.0,
+                p.on_surface,
+                f.x + 8.0 + bento::ICONO_CAJA + 12.0,
+                f.y + f.h / 2.0,
+                0.0,
+            );
+            let flecha = Caja {
+                x: f.der() - 8.0 - bento::ICONO_CAJA,
+                y: ico.y,
+                w: bento::ICONO_CAJA,
+                h: bento::ICONO_CAJA,
+            };
+            tz.icono(G_FLECHA, p.on_surface_variant, flecha);
+        }
+        Pieza::Energia => {
+            tz.etiqueta(caja, tr!("Energía"));
+            let filas = [
+                (G_SUSPENDER, tr!("Suspender")),
+                (G_REINICIAR, tr!("Reiniciar")),
+                (G_APAGAR, tr!("Apagar")),
+            ];
+            for (i, (g, nombre)) in filas.into_iter().enumerate() {
+                let f = fila_en(caja, bajo_etiqueta(caja), i as u8);
+                let ico = tz.fila(f, 0.0);
+                tz.icono(g, p.on_surface_variant, ico);
+                tz.texto(
+                    nombre,
+                    bento::T_CUERPO,
+                    400.0,
+                    p.on_surface,
+                    f.x + 8.0 + bento::ICONO_CAJA + 12.0,
+                    f.y + f.h / 2.0,
+                    0.0,
+                );
+            }
+        }
+        Pieza::Clima => clima(tz, e, caja),
+        Pieza::Estado { .. } => estado(tz, e, caja),
+        Pieza::Reproduccion => reproduccion(tz, e, caja),
+        Pieza::Avisos { .. } => avisos(tz, e, caja),
+    }
+}
+
+/// Una fila de lista con ícono, texto a la izquierda y, si hay, un dato a la derecha.
+fn fila_de_lista(tz: &mut Trazo, f: Caja, glifo: &str, texto: &str, dato: &str) {
+    let p = *tz.p;
+    let ico = tz.fila(f, 0.0);
+    tz.icono(glifo, p.on_surface_variant, ico);
+    let y = f.y + f.h / 2.0;
+    tz.texto(
+        texto,
+        bento::T_CUERPO,
+        400.0,
+        p.on_surface,
+        ico.der() + 12.0,
+        y,
+        0.0,
+    );
+    tz.texto(
+        dato,
+        bento::T_ETIQUETA,
+        400.0,
+        p.on_surface_variant,
+        f.der() - 16.0,
+        y,
+        1.0,
+    );
+}
+
+fn clima(tz: &mut Trazo, e: &Estado, caja: Caja) {
+    let Some(c) = &e.foto.clima else { return };
+    tz.etiqueta(caja, tr!("Clima"));
+    fila_de_lista(
+        tz,
+        fila_en(caja, bajo_etiqueta(caja), 0),
+        &c.glifo,
+        &recortar(&c.descripcion, 16),
+        &c.temperatura,
+    );
+}
+
+fn estado(tz: &mut Trazo, e: &Estado, caja: Caja) {
+    tz.etiqueta(caja, tr!("Estado"));
+    let foto = &e.foto;
+    let mut filas: Vec<(&str, String, String)> = Vec::new();
+    if let Some(r) = &foto.red {
+        let (g, n) = if r.wifi {
+            (G_WIFI, tr!("Wi-Fi"))
+        } else {
+            (G_CABLE, tr!("Cable"))
+        };
+        filas.push((g, n.to_owned(), recortar(&r.nombre, 18)));
+    }
+    if let Some(b) = &foto.bateria {
+        let g = if b.cargando { G_CARGANDO } else { G_BATERIA };
+        filas.push((g, tr!("Batería").to_owned(), format!("{} %", b.porcentaje)));
+    }
+    if let Some(t) = &foto.teclado {
+        filas.push((G_TECLADO, tr!("Teclado").to_owned(), recortar(t, 18)));
+    }
+    for (i, (g, n, d)) in filas.iter().enumerate() {
+        fila_de_lista(tz, fila_en(caja, bajo_etiqueta(caja), i as u8), g, n, d);
+    }
+}
+
+fn reproduccion(tz: &mut Trazo, e: &Estado, caja: Caja) {
+    let Some(r) = &e.foto.reproduccion else {
+        return;
+    };
+    let p = *tz.p;
+    tz.etiqueta(caja, tr!("Reproducción"));
+    let f = fila_en(caja, bajo_etiqueta(caja), 0);
+    let ico = tz.fila(f, 0.0);
+    tz.icono(
+        if r.reproduciendo { G_PLAY } else { G_PAUSA },
+        p.on_surface_variant,
+        ico,
+    );
+    let x = ico.der() + 12.0;
+    let y = f.y + f.h / 2.0;
+    if r.artista.is_empty() {
+        tz.texto(
+            &recortar(&r.titulo, 22),
+            bento::T_CUERPO,
+            400.0,
+            p.on_surface,
+            x,
+            y,
+            0.0,
+        );
+    } else {
+        tz.texto(
+            &recortar(&r.titulo, 22),
+            bento::T_CUERPO,
+            400.0,
+            p.on_surface,
+            x,
+            y - 10.0,
+            0.0,
+        );
+        tz.texto(
+            &recortar(&r.artista, 28),
+            bento::T_ETIQUETA,
+            400.0,
+            p.on_surface_variant,
+            x,
+            y + 12.0,
+            0.0,
+        );
+    }
+}
+
+/// Sin el contenido: en el bloqueo se ve cuántas hay y de quién, no qué dicen.
+fn avisos(tz: &mut Trazo, e: &Estado, caja: Caja) {
+    tz.etiqueta(caja, tr!("Avisos"));
+    for (i, a) in e.foto.avisos.iter().take(AVISOS_MAX).enumerate() {
+        let f = fila_en(caja, bajo_etiqueta(caja), i as u8);
+        fila_de_lista(
+            tz,
+            f,
+            G_CAMPANA,
+            &recortar(&a.app, 18),
+            &a.cuantas.to_string(),
+        );
+    }
+}
+
+fn calendario(tz: &mut Trazo, mes: &Mes, caja: Caja) {
+    let p = *tz.p;
+    tz.etiqueta(caja, &mes.titulo);
+    let y0 = bajo_etiqueta(caja);
+    let ancho = (caja.w - 2.0 * bento::RELLENO) / 7.0;
+    let celda = |col: u8, fila: u8| Caja {
+        x: caja.x + bento::RELLENO + col as f32 * ancho,
+        y: y0 + fila as f32 * bento::DIA,
+        w: ancho,
+        h: bento::DIA,
+    };
+    for (i, ini) in mes.iniciales.iter().enumerate() {
+        let c = celda(i as u8, 0);
+        tz.texto(
+            ini,
+            bento::T_ETIQUETA,
+            400.0,
+            p.on_surface_variant,
+            c.x + c.w / 2.0,
+            c.y + c.h / 2.0,
+            0.5,
+        );
+    }
+    for d in 1..=mes.dias {
+        let n = mes.hueco + d - 1;
+        let c = celda(n % 7, 1 + n / 7);
+        let (color, peso) = if d == mes.hoy {
+            tz.degrade(c, 0.0, bento::RADIO_FILA);
+            (p.surface, NEGRITA)
+        } else {
+            (p.on_surface, 400.0)
+        };
+        tz.texto(
+            &d.to_string(),
+            bento::T_CUERPO,
+            peso,
+            color,
+            c.x + c.w / 2.0,
+            c.y + c.h / 2.0,
+            0.5,
+        );
+    }
+}
+
+/// La cabecera de la cuenta, la caja de la clave y, abajo, las otras cuentas.
+fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32, t: i64) {
+    let p = *tz.p;
+    let av = Caja {
+        x: caja.x + dx + bento::RELLENO,
+        y: caja.y + bento::RELLENO,
+        w: bento::AVATAR,
+        h: bento::AVATAR,
+    };
+    // El intercambio baja la cabecera y la desvanece; la nueva sube mientras aparece.
+    let av_dy = Caja {
+        y: av.y + c.dy,
+        ..av
+    };
+    let cabecera = Caja {
+        x: caja.x,
+        w: caja.w,
+        ..av
+    };
+    tz.con_capa(cabecera, c.dy, c.alfa, |tz| {
+        tz.degrade(av_dy, 0.0, bento::RADIO_FILA);
+        tz.texto(
+            &inicial(&c.nombre),
+            40.0,
+            NEGRITA,
+            p.surface,
+            av_dy.x + av_dy.w / 2.0,
+            av_dy.y + av_dy.h / 2.0,
+            0.5,
+        );
+        tz.texto(
+            &c.nombre,
+            bento::T_TITULO,
+            NEGRITA,
+            p.on_surface,
+            av_dy.der() + 16.0,
+            av_dy.y + av_dy.h / 2.0,
+            0.0,
+        );
+    });
+
+    // La caja de la clave: tinte, candado a la izquierda, ojo a la derecha.
+    let f = bento::clave(caja);
+    let ico = tz.fila(f, dx);
+    tz.icono(G_CANDADO, p.on_surface_variant, Caja { x: ico.x, ..ico });
+    let ojo = Caja {
+        x: ico.x + f.w - 16.0 - bento::ICONO_CAJA,
+        ..ico
+    };
+    tz.icono(G_OJO, p.on_surface_variant, ojo);
+
+    let rojo = e.rojo.valor(t);
+    let centro = f.y + f.h / 2.0;
+    let inicio = ico.x + bento::ICONO_CAJA + 12.0;
+    // Los avisos van adentro de la caja, a la izquierda del ojo; los puntos usan lo que sobra.
+    let mut der = ojo.x - 4.0;
+    if e.mayus {
+        let m = Caja {
+            x: der - bento::ICONO_CAJA,
+            ..ojo
+        };
+        tz.icono(G_MAYUS, p.on_surface_variant, m);
+        der = m.x;
+    }
+    if rojo > 0.01 {
+        let c = con_alfa(&p.error, rojo);
+        let aviso = tr!("Clave incorrecta");
+        tz.texto(aviso, bento::T_ETIQUETA, 400.0, c, der, centro, 1.0);
+        der -= aviso.chars().count() as f32 * bento::T_ETIQUETA * 0.6 + 8.0;
+    }
+    let caben = (((der - inicio - 8.0 - CURSOR_ANCHO) / PASO_PUNTO)
+        .floor()
+        .max(0.0)) as usize;
+    let puntos = e.n.min(PUNTOS_MAX).min(caben);
+    let punto = mezclar(&p.on_surface, &p.error, rojo);
+    for i in 0..puntos {
+        let x = inicio + 4.0 + PUNTO + i as f32 * PASO_PUNTO;
+        let c0 = Circle::new((x as f64, centro as f64), PUNTO as f64);
+        tz.s.fill(Fill::NonZero, tz.tr(), pincel(&punto), None, &c0);
+    }
+    let fin_puntos = inicio + puntos as f32 * PASO_PUNTO;
+    if e.n == 0 && rojo <= 0.01 {
+        tz.texto(
+            tr!("clave"),
+            bento::T_CUERPO,
+            400.0,
+            p.on_surface_variant,
+            inicio + 4.0 + CURSOR_ANCHO + 4.0,
+            centro,
+            0.0,
+        );
+    }
+    // El cursor late mientras se escribe y se esconde con el fallo.
+    if rojo <= 0.01 && seg(t) % CURSOR_CICLO < CURSOR_CICLO / 2.0 {
+        let cur = Caja {
+            x: fin_puntos + 4.0,
+            y: centro - CURSOR_ALTO / 2.0,
+            w: CURSOR_ANCHO,
+            h: CURSOR_ALTO,
+        };
+        tz.rect(cur, 0.0, 0.0, p.primary);
+    }
+
+    // Las demás cuentas, a 8 de la caja de la clave.
+    for (i, (nombre, alfa)) in c.otras.iter().enumerate() {
+        let fo = bento::otra(caja, i);
+        let ic = tz.fila(fo, dx);
+        let color = [p.primary, p.on_surface_variant, p.tertiary][i % 3];
+        tz.con_capa(fo, 0.0, *alfa, |tz| {
+            tz.rect(ic, 0.0, bento::RADIO_FILA, color);
+            tz.texto(
+                &inicial(nombre),
+                bento::T_CUERPO,
+                NEGRITA,
+                p.surface,
+                ic.x + ic.w / 2.0,
+                ic.y + ic.h / 2.0,
+                0.5,
+            );
+            tz.texto(
+                nombre,
+                bento::T_CUERPO,
+                400.0,
+                p.on_surface,
+                ic.der() + 12.0,
+                fo.y + fo.h / 2.0,
+                0.0,
+            );
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn el_dia_de_la_semana_y_los_dias_del_mes() {
+        // Diciembre de 2026 empieza un martes (el boceto dice que el 21 es lunes).
+        assert_eq!(dia_de_semana(2026, 12, 1), 1);
+        assert_eq!(dia_de_semana(2026, 12, 21), 0);
+        assert_eq!(dia_de_semana(2024, 2, 29), 3);
+        assert_eq!(dias_del_mes(2024, 2), 29);
+        assert_eq!(dias_del_mes(2100, 2), 28);
+        assert_eq!(dias_del_mes(2000, 2), 29);
+        assert_eq!(dias_del_mes(2026, 12), 31);
+    }
+
+    #[test]
+    fn las_semanas_del_mes_cubren_todos_los_dias() {
+        let mes = |anio, m| {
+            let hueco = dia_de_semana(anio, m, 1);
+            let dias = dias_del_mes(anio, m);
+            Mes {
+                titulo: String::new(),
+                iniciales: Default::default(),
+                hueco,
+                dias,
+                hoy: 1,
+            }
+        };
+        // Diciembre de 2026: un hueco y 31 días son 5 filas; febrero de 2027 (lunes a
+        // domingo justos) son 4, y el máximo que prevé `bento` es 6.
+        assert_eq!(mes(2026, 12).semanas(), 5);
+        assert_eq!(mes(2027, 2).semanas(), 4);
+        assert_eq!(mes(2026, 3).semanas(), 6);
+        for a in 2020..2040 {
+            for m in 1..=12 {
+                assert!(mes(a, m).semanas() <= 6, "{a}-{m}");
+            }
+        }
+    }
+
+    fn completa() -> Foto {
+        use morgan_ipc::foto::*;
+        Foto {
+            red: Some(Red {
+                nombre: "casa".into(),
+                wifi: true,
+            }),
+            bateria: Some(Bateria {
+                porcentaje: 80,
+                cargando: false,
+            }),
+            teclado: Some("latam".into()),
+            clima: Some(Clima {
+                glifo: "x".into(),
+                descripcion: "Nublado".into(),
+                temperatura: "20°".into(),
+            }),
+            reproduccion: Some(Reproduccion {
+                titulo: "t".into(),
+                artista: "a".into(),
+                reproduciendo: true,
+            }),
+            avisos: vec![
+                Aviso {
+                    app: "Discord".into(),
+                    cuantas: 2
+                };
+                5
+            ],
+        }
+    }
+
+    #[test]
+    fn las_tarjetas_de_datos_aparecen_solo_si_la_foto_los_trae() {
+        let f = completa();
+        let (est, av) = (filas_estado(&f), filas_avisos(&f));
+        assert_eq!((est, av), (3, 3));
+        let todas = columnas(bento::bloqueo(5, est, av), &f);
+        assert_eq!(todas.len(), 3);
+        assert_eq!(todas.iter().flatten().count(), 8);
+        // Sin foto, el bloqueo queda en las dos columnas de siempre y el greeter en tres.
+        let vacia = Foto::default();
+        let b = columnas(bento::bloqueo(5, 0, 0), &vacia);
+        assert_eq!(b.len(), 2);
+        let g = columnas(bento::greeter(5, 2, 0), &vacia);
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[2], vec![Pieza::Energia]);
+        // Una PC sin batería ni teclado: la tarjeta de estado tiene una sola fila.
+        let mut f = completa();
+        (f.bateria, f.teclado) = (None, None);
+        assert_eq!(filas_estado(&f), 1);
+    }
+
+    #[test]
+    fn el_toque_cae_en_las_filas_que_se_dibujan() {
+        let (ancho, alto) = (1600.0, 900.0);
+        let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &Foto::default());
+        let cajas = bento::colocar(&cols, ancho, alto, 1.0);
+        let en = |c: Caja| (c.x + c.w / 2.0, c.y + c.h / 2.0);
+        let cuenta = cajas
+            .iter()
+            .find(|(p, _)| matches!(p, Pieza::Cuenta { .. }))
+            .unwrap()
+            .1;
+        for i in 0..2 {
+            let t = toque((ancho, alto), 2, 3, en(bento::otra(cuenta, i)));
+            assert_eq!(t, Some(Toque::Cuenta(i)));
+        }
+        // La caja de la clave y la cabecera no son filas.
+        assert_eq!(toque((ancho, alto), 2, 3, en(bento::clave(cuenta))), None);
+        assert_eq!(toque((ancho, alto), 2, 3, (cuenta.x + 30.0, cuenta.y + 30.0)), None);
+        let sesion = cajas.iter().find(|(p, _)| *p == Pieza::Sesion).unwrap().1;
+        let fila = fila_en(sesion, bajo_etiqueta(sesion), 0);
+        assert_eq!(toque((ancho, alto), 2, 3, en(fila)), Some(Toque::Sesion));
+        // Con una pantalla más grande el bloque se agranda y el toque lo sigue.
+        let k = bento::factor(3200.0, 1800.0);
+        assert_eq!(k, 2.0);
+        let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &Foto::default());
+        let cuenta = bento::colocar(&cols, 3200.0 / k, 1800.0 / k, 1.0)
+            .into_iter()
+            .find(|(p, _)| matches!(p, Pieza::Cuenta { .. }))
+            .unwrap()
+            .1;
+        let (x, y) = en(bento::otra(cuenta, 1));
+        assert_eq!(toque((3200.0, 1800.0), 2, 3, (x * k, y * k)), Some(Toque::Cuenta(1)));
+    }
+
+    #[test]
+    fn lo_que_no_entra_se_corta_con_puntos_suspensivos() {
+        assert_eq!(recortar("casa", 18), "casa");
+        assert_eq!(
+            recortar("Conexión cableada número uno", 18).chars().count(),
+            18
+        );
+        assert!(recortar("Conexión cableada número uno", 18).ends_with('…'));
+    }
+}

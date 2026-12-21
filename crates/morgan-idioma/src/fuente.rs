@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 /// Los archivos (relativos a `crates/`) donde todo texto visible ya pasa por la tabla. Uno
 /// que se traduce entra acá, y desde entonces el test no deja agregarle textos sueltos.
 const TRADUCIDOS: &[&str] = &[
+    "morgan/src/bateria.rs",
+    "morgan/src/menu/region.rs",
+    "morgan/src/red_agente.rs",
+    "morgan-lock/src/pantalla.rs",
     "morgan-motor/src/texto.rs",
     "morganctl/src/main.rs",
     "morgan-temas/src/render.rs",
