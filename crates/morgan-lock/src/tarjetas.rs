@@ -395,8 +395,10 @@ fn inicial(nombre: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Cuántos puntos caben en la caja de la clave.
-const PUNTOS_MAX: usize = 11;
+/// El tinte de cada punto según su lugar en la clave (el índice absoluto, no el de pantalla):
+/// con una clave más larga que la caja se ven los últimos y cada tecla corre el dibujo un
+/// lugar, así que se nota que entra algo. `None` es el color liso.
+const TINTES: [Option<usize>; 4] = [None, Some(0), None, Some(1)];
 
 /// Todas las tarjetas de una salida de `(ancho, alto)` lógicos.
 pub fn pintar(
@@ -792,9 +794,16 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
     let caben = (((der - inicio - 8.0 - CURSOR_ANCHO) / PASO_PUNTO)
         .floor()
         .max(0.0)) as usize;
-    let puntos = e.n.min(PUNTOS_MAX).min(caben);
-    let punto = mezclar(&p.on_surface, &p.error, rojo);
+    let puntos = e.n.min(caben);
+    // Lo que no cabe se va por la izquierda: quedan los últimos.
+    let primero = e.n - puntos;
     for i in 0..puntos {
+        let base = match TINTES[(primero + i) % TINTES.len()] {
+            None => p.on_surface,
+            Some(0) => mezclar(&p.on_surface, &p.primary, 0.6),
+            Some(_) => mezclar(&p.on_surface, &p.tertiary, 0.6),
+        };
+        let punto = mezclar(&base, &p.error, rojo);
         let x = inicio + 4.0 + PUNTO + i as f32 * PASO_PUNTO;
         let c0 = Circle::new((x as f64, centro as f64), PUNTO as f64);
         tz.s.fill(Fill::NonZero, tz.tr(), pincel(&punto), None, &c0);

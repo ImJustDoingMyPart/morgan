@@ -105,6 +105,9 @@ pub enum Cambio {
         fecha: String,
     },
     Aviso(Option<String>),
+    /// Los datos de estado del greeter, que llegan cuando el sistema contesta (`sistema.rs`):
+    /// la primera pantalla no los espera.
+    Foto(Box<morgan_ipc::foto::Foto>),
     /// El contenido pasa a esta salida (el puntero entró a su superficie, o el teclado
     /// mientras el puntero no se movió).
     Duena {
@@ -360,6 +363,10 @@ impl Estado {
             }
             Cambio::Aviso(a) => {
                 self.aviso = a;
+                self.version_textos += 1;
+            }
+            Cambio::Foto(f) => {
+                self.foto = *f;
                 self.version_textos += 1;
             }
             Cambio::Duena { id, t } => self.nombrar(id, t),

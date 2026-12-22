@@ -4,16 +4,9 @@
 //! reproducción y los avisos son de una sesión y acá no existen. Lo que no contesta (una PC sin
 //! batería, un servicio caído) queda fuera de la foto y su fila no aparece.
 
-use std::sync::mpsc;
-use std::time::Duration;
-
 use morgan_ipc::foto::{Bateria, Foto, Red};
 use zbus::zvariant::OwnedObjectPath;
 use zbus::{Connection, Proxy};
-
-/// Lo más que el greeter espera por los datos: la pantalla de ingreso no se demora por un
-/// servicio lento.
-const TOPE: Duration = Duration::from_millis(1500);
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -24,16 +17,10 @@ const TIPO_BATERIA: u32 = 2;
 /// `State` de una conexión activa de NetworkManager: activada.
 const ACTIVADA: u32 = 2;
 
-/// La foto del sistema, con tope de tiempo; vacía si se pasa.
+/// La foto del sistema. Bloquea hasta que contesten los servicios: el greeter la pide desde un
+/// hilo aparte y su primera pantalla no la espera.
 pub fn tomar() -> Foto {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(futures_lite::future::block_on(foto()));
-    });
-    rx.recv_timeout(TOPE).unwrap_or_else(|_| {
-        eprintln!("morgan-greet: estado del sistema: tardó más de {TOPE:?}; sigue sin datos");
-        Foto::default()
-    })
+    futures_lite::future::block_on(foto())
 }
 
 async fn foto() -> Foto {

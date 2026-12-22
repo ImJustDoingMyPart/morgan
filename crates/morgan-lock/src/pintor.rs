@@ -305,9 +305,13 @@ mod tests {
             fecha: "jueves 22 de octubre".into(),
         });
         let t = 10_000 * MS;
-        // Con MORGAN_LOCK_ESCENA: `escribe`, `fallo`, `datos` (la foto completa) o `greeter` (varias cuentas).
+        // Con MORGAN_LOCK_ESCENA: `escribe`, `larga` y `larga1` (40 y 41 caracteres), `fallo`, `datos` (la foto completa) o `greeter` (varias cuentas).
         match std::env::var("MORGAN_LOCK_ESCENA").as_deref() {
             Ok("escribe") => e.aplicar(Cambio::Agregar { n: 7, t: t - 3_000 * MS }),
+            Ok("larga") | Ok("larga1") => {
+                let n = if std::env::var("MORGAN_LOCK_ESCENA").as_deref() == Ok("larga") { 40 } else { 41 };
+                e.aplicar(Cambio::Agregar { n, t: t - 3_000 * MS })
+            }
             Ok("fallo") => {
                 e.aplicar(Cambio::Agregar { n: 9, t: t - 3_000 * MS });
                 e.aplicar(Cambio::Mayus { si: true, t });

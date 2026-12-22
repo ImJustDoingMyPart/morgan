@@ -154,13 +154,12 @@ pub fn correr(a: Ajustes) -> ExitCode {
 
     let mut estado = Estado::new(paleta);
     estado.borde = borde;
-    // El bloqueo lee la foto que dejó morgan; el greeter, sin morgan, pide su estado al sistema.
-    if eleccion.is_none() {
-        if let Some(f) = morgan_ipc::foto::ruta().and_then(|r| morgan_ipc::foto::leer(&r)) {
-            estado.foto = f;
-        }
-    } else {
-        estado.foto = crate::sistema::tomar();
+    // El bloqueo lee la foto que dejó morgan; el greeter, sin morgan, pide su estado al sistema
+    // (más abajo, ya con el pintor andando).
+    if eleccion.is_none()
+        && let Some(f) = morgan_ipc::foto::ruta().and_then(|r| morgan_ipc::foto::leer(&r))
+    {
+        estado.foto = f;
     }
     if let Some(el) = &eleccion {
         estado.aplicar(Cambio::Elegir {
@@ -172,6 +171,14 @@ pub fn correr(a: Ajustes) -> ExitCode {
     }
     let filas_estado = tarjetas::filas_estado(&estado.foto);
     let pintor = pintor::lanzar(conn.clone(), estado, fondo);
+    if eleccion.is_some() {
+        // La primera pantalla no espera al sistema: la tarjeta de estado entra cuando contesta.
+        let ordenes = pintor.ordenes.clone();
+        std::thread::spawn(move || {
+            let f = crate::sistema::tomar();
+            let _ = ordenes.send(Orden::Cambio(Cambio::Foto(Box::new(f))));
+        });
+    }
 
     let mut app = App {
         conn: conn.clone(),
