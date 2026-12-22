@@ -71,6 +71,10 @@ enum Aviso {
     /// `Unlock` de logind o SIGUSR1: quien puede mandarlos ya puede `loginctl unlock-session`.
     Desbloquear,
     Desperto,
+    /// Lo que contestó el sistema al greeter (red, batería, teclado).
+    Foto(Box<morgan_ipc::foto::Foto>),
+    /// Pasaron los segundos de espera de una acción confirmable; `u32` es el armado de entonces.
+    Desarmar(u32),
 }
 
 enum ALogind {
@@ -169,14 +173,13 @@ pub fn correr(a: Ajustes) -> ExitCode {
             s: el.s,
         });
     }
-    let filas_estado = tarjetas::filas_estado(&estado.foto);
+    let foto = estado.foto.clone();
     let pintor = pintor::lanzar(conn.clone(), estado, fondo);
     if eleccion.is_some() {
         // La primera pantalla no espera al sistema: la tarjeta de estado entra cuando contesta.
-        let ordenes = pintor.ordenes.clone();
+        let avisos = avisos.clone();
         std::thread::spawn(move || {
-            let f = crate::sistema::tomar();
-            let _ = ordenes.send(Orden::Cambio(Cambio::Foto(Box::new(f))));
+            let _ = avisos.send(Aviso::Foto(Box::new(crate::sistema::tomar())));
         });
     }
 
@@ -203,14 +206,12 @@ pub fn correr(a: Ajustes) -> ExitCode {
         generacion: 0,
         saliendo: false,
         verificador: Some(a.verificador),
-        cursor: if eleccion.is_some() {
-            CursorShapeManager::bind(&globales, &qh).ok()
-        } else {
-            None
-        },
+        cursor: CursorShapeManager::bind(&globales, &qh).ok(),
         forma: None,
         eleccion,
-        filas_estado,
+        foto,
+        armada: None,
+        armado: 0,
         encima: None,
         puntero_en: None,
         serial_puntero: 0,
@@ -300,14 +301,17 @@ struct App {
     con_teclado: Option<u32>,
     /// En el greeter, si el teclado no entra solo se le pide a Hyprland (`foco.rs`).
     greeter: bool,
-    /// Solo con elección: la forma del puntero (`wp_cursor_shape_v1`).
+    /// La forma del puntero (`wp_cursor_shape_v1`).
     cursor: Option<CursorShapeManager>,
     forma: Option<WpCursorShapeDeviceV1>,
     /// El mismo modelo que el render, sin animar: qué paso es y qué está elegido.
     eleccion: Option<Eleccion>,
-    /// Las filas de la tarjeta de estado del greeter: del tamaño de la columna depende dónde
-    /// cae cada tarjeta, y con eso lo que se toca.
-    filas_estado: u8,
+    /// Lo que se ve en las tarjetas de datos: de cuántas filas son depende dónde cae cada una,
+    /// y con eso lo que se toca.
+    foto: morgan_ipc::foto::Foto,
+    /// La acción de energía que espera su segundo toque, y cuántas veces se armó una.
+    armada: Option<tarjetas::Accion>,
+    armado: u32,
     /// El puntero está sobre algo que se toca.
     encima: Option<tarjetas::Toque>,
     /// La superficie y el punto (lógico) del puntero.
@@ -403,6 +407,12 @@ impl App {
             }
             Aviso::Desbloquear => self.desbloquear(),
             Aviso::Desperto => self.reloj(),
+            Aviso::Foto(f) => {
+                self.foto = (*f).clone();
+                self.pintor.cambio(Cambio::Foto(f));
+            }
+            Aviso::Desarmar(n) if n == self.armado => self.desarmar(),
+            Aviso::Desarmar(_) => {}
         }
     }
 
@@ -501,15 +511,14 @@ impl App {
 
     /// Qué tarjeta toca el puntero en `(x, y)` de la salida `id`.
     fn toque(&self, id: u32, x: f64, y: f64) -> Option<tarjetas::Toque> {
-        let el = self.eleccion.as_ref()?;
         if Some(id) != self.duena {
             return None;
         }
         let (w, h) = self.superficies.iter().find(|s| s.id == id)?.tam;
         tarjetas::toque(
             (w as f32, h as f32),
-            el.otras.len(),
-            self.filas_estado,
+            self.eleccion.as_ref().map(|e| e.otras.len()),
+            &self.foto,
             (x as f32, y as f32),
         )
     }
@@ -544,13 +553,46 @@ impl App {
             return;
         }
         if let Some((id, x, y)) = self.puntero_en {
-            match self.toque(id, x, y) {
+            let toque = self.toque(id, x, y);
+            if !matches!(toque, Some(tarjetas::Toque::Energia(_))) {
+                self.desarmar();
+            }
+            match toque {
                 Some(tarjetas::Toque::Cuenta(i)) => self.intercambiar(i),
                 Some(tarjetas::Toque::Sesion) => self.siguiente_sesion(),
+                Some(tarjetas::Toque::Energia(a)) => self.energia(a),
                 None => {}
             }
         }
         self.refrescar_encima();
+    }
+
+    /// Suspender va directo; reiniciar y apagar piden un segundo toque en 3 segundos.
+    fn energia(&mut self, a: tarjetas::Accion) {
+        if a.confirma() && self.armada != Some(a) {
+            self.armada = Some(a);
+            self.armado += 1;
+            self.pintor.cambio(Cambio::Armar { que: Some(a), t: ahora() });
+            let (n, tx) = (self.armado, self.avisos.clone());
+            let _ = self.bucle.insert_source(
+                Timer::from_duration(Duration::from_secs(3)),
+                move |_, _, _| {
+                    let _ = tx.send(Aviso::Desarmar(n));
+                    TimeoutAction::Drop
+                },
+            );
+            return;
+        }
+        self.desarmar();
+        if let Err(e) = std::process::Command::new("systemctl").arg(a.orden()).spawn() {
+            eprintln!("morgan-lock: systemctl {}: {e}", a.orden());
+        }
+    }
+
+    fn desarmar(&mut self) {
+        if self.armada.take().is_some() {
+            self.pintor.cambio(Cambio::Armar { que: None, t: ahora() });
+        }
     }
 
     fn enviar(&mut self) {
@@ -878,7 +920,6 @@ impl SeatHandler for App {
         seat: wl_seat::WlSeat,
         c: Capability,
     ) {
-        // En el bloqueo, el puntero solo se pide para esconderlo; con elección, se ve y sirve.
         if c == Capability::Pointer && self.puntero.is_none() {
             self.puntero = self.asientos.get_pointer(qh, &seat).ok();
             if let (Some(m), Some(p)) = (&self.cursor, &self.puntero) {
@@ -1056,9 +1097,7 @@ impl PointerHandler for App {
                 self.puntero_en = Some((id, e.position.0, e.position.1));
             }
         }
-        if self.eleccion.is_some() {
-            self.refrescar_encima();
-        }
+        self.refrescar_encima();
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use crate::eleccion::Eleccion;
-use crate::tarjetas::Toque;
+use crate::tarjetas::{Accion, Toque};
 
 /// Los fundidos de entrada y de salida, y el destello del acierto.
 pub const ENTRADA_MS: i64 = 200;
@@ -135,6 +135,11 @@ pub enum Cambio {
         i: usize,
         t: i64,
     },
+    /// Una acción de energía espera su segundo toque (o ya no).
+    Armar {
+        que: Option<Accion>,
+        t: i64,
+    },
     /// Lo que el puntero tiene encima (para aclarar la fila).
     Hover {
         que: Option<Toque>,
@@ -232,6 +237,8 @@ pub struct Estado {
     pub t_actividad: i64,
     /// Lo que tiene el puntero encima, lo que tuvo antes y desde cuándo.
     pub hover: Option<Toque>,
+    /// La acción de energía que espera confirmación.
+    pub armada: Option<Accion>,
     hover_previo: Option<Toque>,
     t_hover: i64,
     /// La hora de antes y cuándo cambió, para el fundido de los dígitos.
@@ -274,6 +281,7 @@ impl Estado {
             t_agregado: i64::MIN / 2,
             t_actividad: 0,
             hover: None,
+            armada: None,
             hover_previo: None,
             t_hover: i64::MIN / 2,
             hora_previa: (String::new(), String::new()),
@@ -427,6 +435,10 @@ impl Estado {
                 if let Some(e) = &mut self.eleccion {
                     e.elegir_sesion(i, t);
                 }
+            }
+            Cambio::Armar { que, t } => {
+                self.armada = que;
+                self.t_actividad = t;
             }
             Cambio::Hover { que, t } => {
                 if que != self.hover {

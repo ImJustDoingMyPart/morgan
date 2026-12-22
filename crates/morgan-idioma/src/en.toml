@@ -121,6 +121,7 @@
 "sin calendario · los eventos de Google, Outlook o cualquier iCal" = "no calendar · events from Google, Outlook or any iCal"
 
 # menu/arbol.rs: Notificaciones
+"Tocá otra vez" = "Tap again"
 "Verificando…" = "Verifying…"
 "Probar el bloqueo" = "Try the lock screen"
 "bloquea la sesión; se sale con la contraseña" = "locks the session; the password unlocks it"

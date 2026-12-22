@@ -59,21 +59,52 @@ pub enum Toque {
     Cuenta(usize),
     /// La fila de la sesión: pasa a la siguiente.
     Sesion,
+    /// Una fila de energía.
+    Energia(Accion),
 }
 
-/// Qué hay en `(x, y)` (píxeles lógicos de la salida, de `ancho` × `alto`) en el greeter, con
-/// la misma disposición que `pintar`.
+/// Lo que hacen las filas de energía.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accion {
+    Suspender,
+    Reiniciar,
+    Apagar,
+}
+
+impl Accion {
+    pub const TODAS: [Accion; 3] = [Accion::Suspender, Accion::Reiniciar, Accion::Apagar];
+
+    /// El verbo de `systemctl`.
+    pub fn orden(self) -> &'static str {
+        match self {
+            Accion::Suspender => "suspend",
+            Accion::Reiniciar => "reboot",
+            Accion::Apagar => "poweroff",
+        }
+    }
+
+    /// Reiniciar y apagar piden un segundo toque: un click de más no tira la sesión.
+    pub fn confirma(self) -> bool {
+        self != Accion::Suspender
+    }
+}
+
+/// Qué hay en `(x, y)` (píxeles lógicos de la salida, de `ancho` × `alto`), con la misma
+/// disposición que `pintar`. `otras` es `Some` en el greeter (cuántas cuentas hay debajo de la
+/// de arriba) y `None` en el bloqueo.
 pub fn toque(
     (ancho, alto): (f32, f32),
-    otras: usize,
-    estado: u8,
+    otras: Option<usize>,
+    foto: &Foto,
     (x, y): (f32, f32),
 ) -> Option<Toque> {
     let semanas = Mes::ahora().semanas();
-    let cols = columnas(
-        bento::greeter(semanas, otras.min(255) as u8, estado),
-        &Foto::default(),
-    );
+    let todas = match otras {
+        Some(o) => bento::greeter(semanas, o.min(255) as u8, filas_estado(foto)),
+        None => bento::bloqueo(semanas, filas_estado(foto), filas_avisos(foto)),
+    };
+    let otras = otras.unwrap_or(0);
+    let cols = columnas(todas, foto);
     let factor = bento::factor(ancho, alto);
     let (x, y) = (x / factor, y / factor);
     let dentro = |c: Caja| (c.x..c.der()).contains(&x) && (c.y..c.abajo()).contains(&y);
@@ -86,6 +117,14 @@ pub fn toque(
             }
             Pieza::Sesion if dentro(fila_en(caja, bajo_etiqueta(caja), 0)) => {
                 return Some(Toque::Sesion);
+            }
+            Pieza::Energia => {
+                if let Some(a) = (0..3u8)
+                    .find(|&i| dentro(fila_en(caja, bajo_etiqueta(caja), i)))
+                    .map(|i| Accion::TODAS[i as usize])
+                {
+                    return Some(Toque::Energia(a));
+                }
             }
             _ => {}
         }
@@ -615,14 +654,24 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
                 (G_APAGAR, tr!("Apagar")),
             ];
             for (i, (g, nombre)) in filas.into_iter().enumerate() {
+                let accion = Accion::TODAS[i];
+                let armada = e.armada == Some(accion);
                 let f = fila_en(caja, bajo_etiqueta(caja), i as u8);
-                let ico = tz.fila(f, 0.0);
-                tz.icono(g, p.on_surface_variant, ico);
+                let ico = tz.fila_h(f, 0.0, e.hover_valor(Toque::Energia(accion), t));
+                if armada {
+                    tz.rect(f, 0.0, bento::RADIO_FILA, con_alfa(&p.error, 0.18));
+                }
+                tz.icono(g, if armada { p.error } else { p.on_surface_variant }, ico);
+                let (texto, color) = if armada {
+                    (tr!("Tocá otra vez"), p.error)
+                } else {
+                    (nombre, p.on_surface)
+                };
                 tz.texto(
-                    nombre,
+                    texto,
                     bento::T_CUERPO,
                     400.0,
-                    p.on_surface,
+                    color,
                     f.x + 8.0 + bento::ICONO_CAJA + 12.0,
                     f.y + f.h / 2.0,
                     0.0,
@@ -1047,10 +1096,45 @@ mod tests {
         assert_eq!(filas_estado(&f), 1);
     }
 
+    fn foto_con_estado() -> Foto {
+        use morgan_ipc::foto::*;
+        Foto {
+            red: Some(Red { nombre: "x".into(), wifi: false }),
+            bateria: Some(Bateria { porcentaje: 50, cargando: false }),
+            teclado: Some("us".into()),
+            ..Foto::default()
+        }
+    }
+
+    #[test]
+    fn la_energia_se_toca_en_el_bloqueo_y_en_el_greeter() {
+        let (ancho, alto) = (1600.0, 900.0);
+        let foto = foto_con_estado();
+        let en = |c: Caja| (c.x + c.w / 2.0, c.y + c.h / 2.0);
+        for otras in [None, Some(2)] {
+            let todas = match otras {
+                Some(o) => bento::greeter(Mes::ahora().semanas(), o as u8, 3),
+                None => bento::bloqueo(Mes::ahora().semanas(), 3, 0),
+            };
+            let cols = columnas(todas, &foto);
+            let energia = bento::colocar(&cols, ancho, alto, 1.0)
+                .into_iter()
+                .find(|(p, _)| *p == Pieza::Energia)
+                .unwrap()
+                .1;
+            for (i, a) in Accion::TODAS.into_iter().enumerate() {
+                let fila = fila_en(energia, bajo_etiqueta(energia), i as u8);
+                assert_eq!(toque((ancho, alto), otras, &foto, en(fila)), Some(Toque::Energia(a)));
+            }
+        }
+        assert!(!Accion::Suspender.confirma() && Accion::Apagar.confirma());
+    }
+
     #[test]
     fn el_toque_cae_en_las_filas_que_se_dibujan() {
         let (ancho, alto) = (1600.0, 900.0);
-        let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &Foto::default());
+        let foto = foto_con_estado();
+        let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &foto);
         let cajas = bento::colocar(&cols, ancho, alto, 1.0);
         let en = |c: Caja| (c.x + c.w / 2.0, c.y + c.h / 2.0);
         let cuenta = cajas
@@ -1059,26 +1143,26 @@ mod tests {
             .unwrap()
             .1;
         for i in 0..2 {
-            let t = toque((ancho, alto), 2, 3, en(bento::otra(cuenta, i)));
+            let t = toque((ancho, alto), Some(2), &foto, en(bento::otra(cuenta, i)));
             assert_eq!(t, Some(Toque::Cuenta(i)));
         }
         // La caja de la clave y la cabecera no son filas.
-        assert_eq!(toque((ancho, alto), 2, 3, en(bento::clave(cuenta))), None);
-        assert_eq!(toque((ancho, alto), 2, 3, (cuenta.x + 30.0, cuenta.y + 30.0)), None);
+        assert_eq!(toque((ancho, alto), Some(2), &foto, en(bento::clave(cuenta))), None);
+        assert_eq!(toque((ancho, alto), Some(2), &foto, (cuenta.x + 30.0, cuenta.y + 30.0)), None);
         let sesion = cajas.iter().find(|(p, _)| *p == Pieza::Sesion).unwrap().1;
         let fila = fila_en(sesion, bajo_etiqueta(sesion), 0);
-        assert_eq!(toque((ancho, alto), 2, 3, en(fila)), Some(Toque::Sesion));
+        assert_eq!(toque((ancho, alto), Some(2), &foto, en(fila)), Some(Toque::Sesion));
         // Con una pantalla chica el bloque se achica y el toque lo sigue.
         let k = bento::factor(1200.0, 675.0);
         assert_eq!(k, 0.75);
-        let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &Foto::default());
+        let cols = columnas(bento::greeter(Mes::ahora().semanas(), 2, 3), &foto);
         let cuenta = bento::colocar(&cols, 1200.0 / k, 675.0 / k, 1.0)
             .into_iter()
             .find(|(p, _)| matches!(p, Pieza::Cuenta { .. }))
             .unwrap()
             .1;
         let (x, y) = en(bento::otra(cuenta, 1));
-        assert_eq!(toque((1200.0, 675.0), 2, 3, (x * k, y * k)), Some(Toque::Cuenta(1)));
+        assert_eq!(toque((1200.0, 675.0), Some(2), &foto, (x * k, y * k)), Some(Toque::Cuenta(1)));
     }
 
     #[test]
