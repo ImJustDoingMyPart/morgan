@@ -159,7 +159,7 @@ impl Notificaciones {
         self.interna(config_rota::notificacion(detalle, servidor::ahora()));
     }
 
-    /// La sesión no se pudo bloquear antes de suspender (`sin_bloqueo`).
+    /// Algo salió mal al suspender (`sin_bloqueo`).
     pub fn sin_bloqueo(&self, f: crate::idle::Falla) {
         self.interna(sin_bloqueo::notificacion(f, servidor::ahora()));
     }

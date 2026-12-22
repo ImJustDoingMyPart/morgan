@@ -6,6 +6,10 @@
 
 Fixed: morgan suspended the PC even if the lock screen had not started. When idle it now locks first, and if that fails within 10 s it leaves the PC on and tells you. A suspend you ask for yourself cannot be held back: if the lock is late, it is requested again on wake-up and you are told too.
 
+If the system refuses to suspend (for example, because the graphics driver fails), morgan tells you. When the suspend came from being idle, it tries up to three times, two minutes apart, with the screen off; pressing a key stops the attempts.
+
+The lock screen comes back on its own if it crashes or freezes. It could be left on screen without responding, and systemd stopped restarting it after five crashes in ten seconds. The session stays locked in the meantime. `morgan-lock.service` has to be updated too (`install.sh` does it).
+
 The lock screen starts without waiting for the data on its cards (network, keyboard, player), which show up when they arrive.
 
 The lock and login screens leave no memory dumps if they crash, since those would contain the password, and another program of the same user cannot read their memory. morgan does the same while a password prompt or a network's QR code is on screen.

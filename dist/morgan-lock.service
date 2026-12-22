@@ -6,12 +6,19 @@
 Description=morgan-lock (pantalla de bloqueo)
 PartOf=graphical-session.target
 After=graphical-session.target
+# Sin límite de intentos: rendirse dejaría la sesión bloqueada sin dónde escribir la clave.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=%h/.local/bin/morgan-lock
-# Solo si se cae por una señal (un crash): un código de salida es un error que no se arregla
+# Solo si se cae por una señal (un crash) o deja de latir (una traba, `WatchdogSec`): un código de salida es un error que no se arregla
 # relanzando (sin servicio PAM, otro bloqueo activo). Relanzado, toma la sesión bloqueada si
 # Hyprland tiene misc:allow_session_lock_restore; si no, sale con error.
 Restart=on-abnormal
-RestartSec=0
+# El primero, enseguida; si se sigue cayendo, cada vez más espaciados.
+RestartSec=100ms
+RestartSteps=6
+RestartMaxDelaySec=10
+WatchdogSec=30
+TimeoutAbortSec=5

@@ -6,6 +6,8 @@
 //! siguiente cuadro al presentar y no dibuja otro hasta que el compositor lo suelta. El modo
 //! de presentación es Mailbox (si está): no se espera dos veces.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
@@ -40,6 +42,8 @@ pub enum Orden {
         listo: mpsc::Sender<()>,
     },
     Cambio(Cambio),
+    /// Contesta en `Hilo::latido` que sigue andando.
+    Latido(u64),
     /// Termina el hilo (después del fundido de salida).
     Fin,
 }
@@ -47,11 +51,13 @@ pub enum Orden {
 pub struct Hilo {
     pub ordenes: Sender<Orden>,
     hilo: Option<JoinHandle<()>>,
+    pedido: u64,
+    contestado: Arc<AtomicU64>,
 }
 
 impl Hilo {
     pub fn mandar(&self, o: Orden) {
-        // Si el hilo se cayó no hay a quién avisarle; el principal sigue y puede desbloquear.
+        // Solo falla si el hilo ya terminó (`terminar`): si se cae, aborta el proceso (`vigia`).
         let _ = self.ordenes.send(o);
     }
 
@@ -61,6 +67,14 @@ impl Hilo {
 
     pub fn cambio(&self, c: Cambio) {
         self.mandar(Orden::Cambio(c));
+    }
+
+    /// Si contestó el pedido anterior; de paso manda el próximo.
+    pub fn latido(&mut self) -> bool {
+        let bien = self.contestado.load(Ordering::Relaxed) == self.pedido;
+        self.pedido += 1;
+        self.mandar(Orden::Latido(self.pedido));
+        bien
     }
 
     /// Lo deja terminar: no puede quedar presentando sobre superficies destruidas.
@@ -75,13 +89,17 @@ impl Hilo {
 /// `fondo` se está cargando en otro hilo: se espera recién con la GPU lista.
 pub fn lanzar(conn: Connection, estado: Estado, fondo: JoinHandle<Option<Fondo>>) -> Hilo {
     let (tx, rx) = channel::channel();
+    let contestado = Arc::new(AtomicU64::new(0));
+    let latido = contestado.clone();
     let hilo = std::thread::Builder::new()
-        .name("morgan-lock-render".into())
-        .spawn(move || correr(conn, estado, fondo, rx))
+        .name(crate::vigia::RENDER.into())
+        .spawn(move || correr(conn, estado, fondo, rx, latido))
         .expect("hilo de render");
     Hilo {
         ordenes: tx,
         hilo: Some(hilo),
+        pedido: 0,
+        contestado,
     }
 }
 
@@ -109,9 +127,16 @@ struct Pintor {
     salidas: Vec<Salida>,
     escena: Scene,
     fin: LoopSignal,
+    latido: Arc<AtomicU64>,
 }
 
-fn correr(conn: Connection, estado: Estado, fondo: JoinHandle<Option<Fondo>>, rx: Channel<Orden>) {
+fn correr(
+    conn: Connection,
+    estado: Estado,
+    fondo: JoinHandle<Option<Fondo>>,
+    rx: Channel<Orden>,
+    latido: Arc<AtomicU64>,
+) {
     let gpu = Gpu::con_display("morgan-lock", &conn);
     let fondo = fondo.join().ok().flatten();
     let cola = conn.new_event_queue::<Pintor>();
@@ -138,6 +163,7 @@ fn correr(conn: Connection, estado: Estado, fondo: JoinHandle<Option<Fondo>>, rx
         salidas: Vec::new(),
         escena: Scene::new(),
         fin,
+        latido,
     };
     let _ = bucle.run(None, &mut p, |p| p.pintar());
     // Las superficies de wgpu se sueltan antes que nada de Wayland (el principal espera).
@@ -182,6 +208,7 @@ impl Pintor {
                     s.sucio = true;
                 }
             }
+            Orden::Latido(n) => self.latido.store(n, Ordering::Relaxed),
             Orden::Fin => self.fin.stop(),
         }
     }
@@ -295,6 +322,18 @@ impl Dispatch<wl_callback::WlCallback, u32> for Pintor {
 mod tests {
     use super::*;
     use crate::escena::MS;
+
+    #[test]
+    fn el_latido_falla_si_el_hilo_no_contesta() {
+        let (ordenes, rx) = channel::channel();
+        let contestado = Arc::new(AtomicU64::new(0));
+        let mut h = Hilo { ordenes, hilo: None, pedido: 0, contestado: contestado.clone() };
+        assert!(h.latido(), "el primero no tiene qué esperar");
+        contestado.store(1, Ordering::Relaxed);
+        assert!(h.latido());
+        assert!(!h.latido(), "el segundo pedido no se contestó");
+        drop(rx);
+    }
 
     /// Una pantalla entera sin compositor, para mirarla: con un juego abierto no se puede
     /// levantar el anidado.

@@ -1,4 +1,4 @@
-//! El aviso de que la sesión no se pudo bloquear antes de suspender (`idle::Falla`).
+//! El aviso de que algo salió mal al suspender (`idle::Falla`).
 
 use super::modelo::{Imagen, Notificacion, Urgencia};
 use crate::idle::Falla;
@@ -7,11 +7,20 @@ pub fn notificacion(f: Falla, llegada: i64) -> Notificacion {
     let (resumen, cuerpo) = match f {
         Falla::NoSuspendio => (
             tr!("La PC no se suspendió"),
-            tr!("La pantalla de bloqueo no arrancó, así que quedó prendida y sin bloquear."),
+            tr!("La pantalla de bloqueo no arrancó, así que quedó prendida y sin bloquear.")
+                .to_owned(),
         ),
         Falla::SuspendioSinBloquear => (
             tr!("Se suspendió sin bloquear"),
-            tr!("La pantalla de bloqueo no llegó a tiempo. Se volvió a pedir al despertar."),
+            tr!("La pantalla de bloqueo no llegó a tiempo. Se volvió a pedir al despertar.")
+                .to_owned(),
+        ),
+        Falla::NoDurmio(n) => (
+            tr!("La PC no se suspendió"),
+            trf!(
+                "El sistema rechazó la suspensión (intentos: {}) y quedó prendida.",
+                n
+            ),
         ),
     };
     Notificacion {
@@ -21,7 +30,7 @@ pub fn notificacion(f: Falla, llegada: i64) -> Notificacion {
         nombre_app: None,
         icono_app: None,
         resumen: resumen.into(),
-        cuerpo: cuerpo.into(),
+        cuerpo,
         acciones: Vec::new(),
         urgencia: Urgencia::Critica,
         categoria: None,

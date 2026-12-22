@@ -38,6 +38,7 @@ fn opciones() -> Result<Opciones, String> {
 
 fn main() -> ExitCode {
     morgan_lock::volcado::impedir();
+    morgan_lock::vigia::abortar_en_panico();
     let o = match opciones() {
         Ok(o) => o,
         Err(e) => {

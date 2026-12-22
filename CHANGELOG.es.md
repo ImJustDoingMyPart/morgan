@@ -6,6 +6,10 @@
 
 Corregido: morgan suspendía la PC aunque la pantalla de bloqueo no hubiera arrancado. Por inactividad ahora bloquea primero, y si no lo logra en 10 s deja la PC prendida y avisa. Una suspensión pedida a mano no se puede frenar: si el bloqueo no llega a tiempo, se vuelve a pedir al despertar y también se avisa.
 
+Si el sistema rechaza la suspensión (por ejemplo, porque falla el controlador de la placa de video), morgan avisa. Cuando la había pedido la inactividad, prueba hasta tres veces, cada dos minutos, con la pantalla apagada; tocar una tecla corta los intentos.
+
+La pantalla de bloqueo vuelve sola si se cae o se congela. Antes podía quedar a la vista sin responder, y systemd dejaba de relanzarla después de cinco caídas en diez segundos. La sesión sigue bloqueada mientras vuelve. Hay que actualizar también `morgan-lock.service` (`install.sh` lo hace).
+
 El bloqueo arranca sin esperar los datos de las tarjetas (red, teclado, reproductor), que aparecen cuando llegan.
 
 La pantalla de bloqueo y la de inicio de sesión no dejan volcados de memoria si se caen, porque tendrían la clave adentro, y otro programa del mismo usuario no puede leerles la memoria. morgan hace lo mismo mientras hay un pedido de clave o el QR de una red en pantalla.

@@ -24,6 +24,7 @@ pub mod pintor;
 pub mod sistema;
 pub mod tarjetas;
 pub mod verificar;
+pub mod vigia;
 pub mod volcado;
 mod xray;
 

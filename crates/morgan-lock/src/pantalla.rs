@@ -8,7 +8,7 @@
 
 use std::process::ExitCode;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
@@ -48,6 +48,7 @@ use crate::perfil::{self, Rutas};
 use crate::pintor::{self, Hilo, Orden};
 use crate::tarjetas;
 use crate::verificar::{Resultado, Verificador};
+use crate::vigia::{self, Vigia};
 use crate::xray;
 
 /// Lo que distingue al bloqueo del greeter.
@@ -211,6 +212,7 @@ pub fn correr(a: Ajustes) -> ExitCode {
         ctrl: false,
         mayus: None,
         ocupado: false,
+        verifica_desde: Instant::now(),
         fallos: 0,
         generacion: 0,
         saliendo: false,
@@ -252,6 +254,9 @@ pub fn correr(a: Ajustes) -> ExitCode {
     // La cuenta y la sesión ya están elegidas desde el principio.
     app.cuenta_elegida();
     app.reloj();
+    if let Some(v) = Vigia::del_entorno() {
+        app.latir(v);
+    }
 
     WaylandSource::new(conn, cola)
         .insert(bucle.handle())
@@ -291,6 +296,8 @@ struct App {
     mayus: Option<bool>,
     /// PAM está verificando: no se tipea ni se envía otra vez.
     ocupado: bool,
+    /// Desde cuándo está `ocupado`.
+    verifica_desde: Instant,
     fallos: u32,
     /// Sube con cada cambio del campo: un temporizador viejo no pisa uno nuevo.
     generacion: u64,
@@ -330,6 +337,9 @@ struct App {
     puntero_en: Option<(u32, f64, f64)>,
     serial_puntero: u32,
 }
+
+/// PAM tarda segundos; más que esto (un módulo que no contesta) es una traba.
+const VERIFICAR_MAX: Duration = Duration::from_secs(60);
 
 /// `BTN_LEFT` de `linux/input-event-codes.h`.
 const BTN_IZQUIERDO: u32 = 0x110;
@@ -645,6 +655,7 @@ impl App {
             return;
         };
         self.ocupado = true;
+        self.verifica_desde = Instant::now();
         let clave = self.clave.tomar();
         let t = ahora();
         self.pintor.cambio(Cambio::Vaciar { t });
@@ -652,7 +663,7 @@ impl App {
         self.generacion += 1;
         self.pintor.cambio(Cambio::Verificando { t });
         let tx = self.avisos.clone();
-        std::thread::spawn(move || {
+        let verificar = move || {
             let r = match v.verificar(clave) {
                 Resultado::Bien => v
                     .al_entrar()
@@ -660,7 +671,11 @@ impl App {
                 otro => otro,
             };
             let _ = tx.send(Aviso::Verificado(r, v));
-        });
+        };
+        std::thread::Builder::new()
+            .name(vigia::VERIFICADOR.into())
+            .spawn(verificar)
+            .expect("hilo del verificador");
     }
 
     /// El destello y el fundido quedan declarados en el render con el acierto; acá solo se
@@ -700,6 +715,21 @@ impl App {
             }
         }
         self.fin.stop();
+    }
+
+    /// systemd relanza al que deja de latir. No se late con el render trabado ni con una clave
+    /// que no termina de verificarse; el principal trabado no llega acá.
+    fn latir(&self, v: Vigia) {
+        let cada = v.cada;
+        let _ = self
+            .bucle
+            .insert_source(Timer::from_duration(cada), move |_, _, app| {
+                let trabada = app.ocupado && app.verifica_desde.elapsed() > VERIFICAR_MAX;
+                if app.pintor.latido() && !trabada {
+                    v.latir();
+                }
+                TimeoutAction::ToDuration(cada)
+            });
     }
 
     /// El reloj cambia al cambiar el minuto: un temporizador al próximo, no un sondeo.

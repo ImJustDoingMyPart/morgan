@@ -1074,6 +1074,7 @@
 "La PC no se suspendió" = "The PC did not suspend"
 "La pantalla de bloqueo no arrancó, así que quedó prendida y sin bloquear." = "The lock screen did not start, so it stayed on and unlocked."
 "Se suspendió sin bloquear" = "Suspended without locking"
+"El sistema rechazó la suspensión (intentos: {}) y quedó prendida." = "The system refused to suspend (attempts: {}) and stayed on."
 "La pantalla de bloqueo no llegó a tiempo. Se volvió a pedir al despertar." = "The lock screen did not start in time. It was requested again on wake-up."
 "  6. escribir {}: el de greetd sin el llavero, para la sesión del greeter" = "  6. write {}: greetd's own without the keyring, for the greeter session"
 "  y borrar {}" = "  and delete {}"

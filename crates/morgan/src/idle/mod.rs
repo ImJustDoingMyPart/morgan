@@ -10,6 +10,7 @@
 //!
 //! Antes de apagar y de bloquear, un fundido a negro (`velo.rs`); cualquier tecla lo cancela.
 
+mod dormir;
 mod logind;
 mod screensaver;
 mod unidad;
@@ -61,6 +62,10 @@ const DESPERTAR_MS: u32 = 100;
 
 /// Como GNOME: bloqueada, las pantallas se apagan tras 30 s sin tocar nada.
 const APAGAR_BLOQUEADA_MS: u32 = 30_000;
+
+/// Un monitor puede aparecer porque alguien tocó una tecla, y el aviso de la tecla llega por otro
+/// lado: se espera a saberlo antes de apagarlo.
+const RECONEXION: Duration = Duration::from_millis(300);
 
 /// Las dos mitades del pulso. Un inhibidor de Wayland es la de entrada inactiva y la otra no.
 const PULSO_MS: u32 = 1000;
@@ -170,18 +175,27 @@ struct Inner {
     /// Se cumplió el tiempo de suspender y nada lo canceló: una tecla o un inhibidor que llegan
     /// mientras se espera el bloqueo frenan la suspensión.
     por_suspender: Cell<bool>,
+    /// La suspensión en curso la pidió la inactividad.
+    pedida: Cell<bool>,
+    /// `dormir::dormido` antes de suspender.
+    dormido: Cell<Duration>,
+    /// Suspensiones por inactividad seguidas que el sistema rechazó, sin avisar todavía.
+    rechazos: Cell<u32>,
+    reintento: RefCell<Option<glib::SourceId>>,
     /// La máquina se suspendió sin que la sesión llegara a bloquearse.
     sin_bloqueo: Cell<bool>,
     al_fallar: RefCell<Option<AlFallar>>,
 }
 
-/// La sesión no se pudo bloquear antes de suspender.
+/// Lo que salió mal al suspender.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Falla {
     /// Por inactividad: la máquina quedó prendida.
     NoSuspendio,
     /// Lo pidió el usuario u otro programa, y logind no espera más de `InhibitDelayMaxSec`.
     SuspendioSinBloquear,
+    /// El sistema rechazó la suspensión, esta cantidad de veces.
+    NoDurmio(u32),
 }
 
 type AlFallar = Rc<dyn Fn(Falla)>;
@@ -217,6 +231,10 @@ impl Idle {
                 _screensaver: RefCell::default(),
                 al_bloquear: RefCell::default(),
                 por_suspender: Cell::new(false),
+                pedida: Cell::new(false),
+                dormido: Cell::default(),
+                rechazos: Cell::new(0),
+                reintento: RefCell::default(),
                 sin_bloqueo: Cell::new(false),
                 al_fallar: RefCell::default(),
             }),
@@ -230,10 +248,16 @@ impl Idle {
                     .iter()
                     .any(|n| monitor_nuevo(n))
             });
-            if yo.inner.apagadas.get() && nueva {
-                eprintln!("morgan: idle: un monitor se reconectó; se lo apaga otra vez");
-                yo.inner.compositor.dpms(false);
+            if !yo.inner.apagadas.get() || !nueva {
+                return;
             }
+            let yo = yo.clone();
+            glib::timeout_add_local_once(RECONEXION, move || {
+                if yo.inner.apagadas.get() {
+                    eprintln!("morgan: idle: un monitor se reconectó; se lo apaga otra vez");
+                    yo.inner.compositor.dpms(false);
+                }
+            });
         });
         let yo = idle.clone();
         glib::MainContext::default().spawn_local(async move { yo.arrancar().await });
@@ -390,7 +414,7 @@ impl Idle {
     /// arranca no se tapa).
     fn recalcular(&self) {
         self.cancelar_fundido();
-        self.inner.por_suspender.set(false);
+        self.no_suspender();
         if let Some(n) = self.inner.notificador.borrow().as_ref() {
             n.poner(&tiempos(&self.inner.config.borrow(), self.inhibido()));
         }
@@ -412,12 +436,11 @@ impl Idle {
                 }
             }
             (Accion::Despertar, false) => self.prender(),
-            (Accion::Suspender, si) => {
-                self.inner.por_suspender.set(si);
-                if si {
-                    self.suspender_por_idle();
-                }
+            (Accion::Suspender, true) => {
+                self.inner.por_suspender.set(true);
+                self.suspender_por_idle();
             }
+            (Accion::Suspender, false) => self.no_suspender(),
             (Accion::Pulso, si) => {
                 self.inner.pulso.set(si);
                 if si {
@@ -597,10 +620,49 @@ impl Idle {
                 yo.fallar(Falla::NoSuspendio);
                 return;
             }
+            yo.inner.pedida.set(true);
             if let Err(e) = l.suspender().await {
+                yo.inner.pedida.set(false);
                 eprintln!("morgan: idle: suspender: {e}");
             }
         });
+    }
+
+    /// Algo frenó la suspensión por inactividad: tampoco se reintenta, y si el sistema ya la
+    /// había rechazado se dice ahora.
+    fn no_suspender(&self) {
+        self.inner.por_suspender.set(false);
+        if let Some(id) = self.inner.reintento.take() {
+            id.remove();
+        }
+        self.avisar_rechazos();
+    }
+
+    fn avisar_rechazos(&self) {
+        let n = self.inner.rechazos.take();
+        if n > 0 {
+            self.fallar(Falla::NoDurmio(n));
+        }
+    }
+
+    /// El sistema rechazó la suspensión. La que pidió el usuario se avisa y nada más; la de
+    /// inactividad se vuelve a intentar mientras nadie toque nada, y se avisa al final.
+    fn no_durmio(&self) {
+        let i = &self.inner;
+        eprintln!("morgan: idle: el sistema rechazó la suspensión");
+        i.rechazos.set(i.rechazos.get() + 1);
+        let por_idle = i.pedida.get() && i.por_suspender.get();
+        if !por_idle || i.rechazos.get() >= dormir::INTENTOS {
+            return self.avisar_rechazos();
+        }
+        let yo = self.clone();
+        let id = glib::timeout_add_local_once(dormir::REINTENTO, move || {
+            yo.inner.reintento.take();
+            yo.suspender_por_idle();
+        });
+        if let Some(viejo) = i.reintento.replace(Some(id)) {
+            viejo.remove();
+        }
     }
 
     /// Pide el bloqueo si hace falta y espera a que la sesión quede bloqueada. Dice si quedó.
@@ -629,7 +691,7 @@ impl Idle {
         l.bloqueada().await.unwrap_or(false)
     }
 
-    /// Quién avisa que la sesión no se pudo bloquear.
+    /// Quién avisa lo que salió mal al suspender.
     pub fn al_fallar(&self, f: impl Fn(Falla) + 'static) {
         self.inner.al_fallar.replace(Some(Rc::new(f)));
     }
@@ -785,22 +847,38 @@ impl Idle {
     /// Soltar el inhibidor recién con la sesión bloqueada (o al tope de espera: un inhibidor
     /// `delay` no puede frenar la suspensión, solo demorarla).
     fn suspender(&self, antes: bool) {
+        if antes {
+            self.inner.dormido.set(dormir::dormido());
+        }
         let yo = self.clone();
         glib::MainContext::default().spawn_local(async move {
             let Some(l) = yo.inner.logind.borrow().clone() else {
                 return;
             };
             if !antes {
-                // Al despertar, prendidas aunque morgan las creyera prendidas.
-                yo.inner.apagadas.set(true);
-                yo.prender();
-                yo.tomar_inhibidor().await;
-                if yo.inner.sin_bloqueo.replace(false) {
-                    if !l.bloqueada().await.unwrap_or(false) {
-                        yo.bloquear();
-                    }
-                    yo.fallar(Falla::SuspendioSinBloquear);
+                let durmio = dormir::durmio(yo.inner.dormido.get(), dormir::dormido());
+                if !durmio && yo.inner.apagadas.get() {
+                    // Nadie tocó nada: siguen apagadas, por si el intento las prendió.
+                    yo.inner.compositor.dpms(false);
+                } else {
+                    // Al despertar, prendidas aunque morgan las creyera prendidas.
+                    yo.inner.apagadas.set(true);
+                    yo.prender();
                 }
+                yo.tomar_inhibidor().await;
+                let sin_bloqueo = yo.inner.sin_bloqueo.replace(false);
+                if sin_bloqueo && !l.bloqueada().await.unwrap_or(false) {
+                    yo.bloquear();
+                }
+                if !durmio {
+                    yo.no_durmio();
+                } else {
+                    yo.inner.rechazos.set(0);
+                    if sin_bloqueo {
+                        yo.fallar(Falla::SuspendioSinBloquear);
+                    }
+                }
+                yo.inner.pedida.set(false);
                 return;
             }
             if !yo.asegurar_bloqueo(&l, ESPERA_BLOQUEO).await {

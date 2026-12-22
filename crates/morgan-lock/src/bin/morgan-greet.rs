@@ -29,6 +29,7 @@ const USO: &str = "uso: morgan-greet [--compositor hyprland|umbriel] [pantalla [
 
 fn main() -> ExitCode {
     morgan_lock::volcado::impedir();
+    morgan_lock::vigia::abortar_en_panico();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
     // `--raiz` es para probar el instalador sin root, sobre una copia de /etc y /var.
