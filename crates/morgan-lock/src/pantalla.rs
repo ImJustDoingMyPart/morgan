@@ -55,6 +55,8 @@ pub struct Ajustes {
     pub verificador: Box<dyn Verificador>,
     /// `LockedHint` y `Unlock` de la sesión de logind.
     pub logind: bool,
+    /// SIGUSR1 desbloquea sin clave: solo para las pruebas. Si no, se ignora.
+    pub senal: bool,
     /// `misc:session_lock_xray` de Hyprland en los fundidos (`xray.rs`).
     pub xray: bool,
     /// Paleta, fondo y config; sin rutas, los valores de fábrica.
@@ -68,7 +70,7 @@ pub struct Ajustes {
 enum Aviso {
     /// El verificador vuelve con el resultado, listo para el próximo intento.
     Verificado(Resultado, Box<dyn Verificador>),
-    /// `Unlock` de logind o SIGUSR1: quien puede mandarlos ya puede `loginctl unlock-session`.
+    /// `Unlock` de logind (`loginctl unlock-session`), o SIGUSR1 en una prueba.
     Desbloquear,
     Desperto,
     /// Lo que contestó el sistema al greeter (red, batería, teclado).
@@ -84,7 +86,8 @@ enum ALogind {
 /// Corre hasta que se acierta la clave (o algo falla). Se llama antes de crear hilos: bloquea
 /// SIGUSR1 para todos y fija el locale.
 pub fn correr(a: Ajustes) -> ExitCode {
-    // SIGUSR1 se bloquea antes de crear hilos (la máscara se hereda) y la espera uno propio.
+    // SIGUSR1 se bloquea antes de crear hilos (la máscara se hereda): por defecto mataría al
+    // proceso. En las pruebas la espera un hilo propio.
     bloquear_sigusr1();
     // SAFETY: al principio, antes de cualquier otro hilo; "" toma el locale del entorno
     // (la fecha en el idioma de la sesión, como GTK).
@@ -118,7 +121,9 @@ pub fn correr(a: Ajustes) -> ExitCode {
             }
         })
         .expect("canal de avisos");
-    esperar_sigusr1(avisos.clone());
+    if a.senal {
+        esperar_sigusr1(avisos.clone());
+    }
 
     // El fondo se decodifica y desenfoca en paralelo con la GPU; el render lo espera antes
     // del primer cuadro.
@@ -158,12 +163,16 @@ pub fn correr(a: Ajustes) -> ExitCode {
 
     let mut estado = Estado::new(paleta);
     estado.borde = borde;
-    // El bloqueo lee la foto que dejó morgan; el greeter, sin morgan, pide su estado al sistema
+    // El bloqueo muestra la foto que deja morgan, que la escribe a la vez que esto arranca: si
+    // todavía no está, entra cuando llega. El greeter, sin morgan, pide su estado al sistema
     // (más abajo, ya con el pintor andando).
     if eleccion.is_none()
-        && let Some(f) = morgan_ipc::foto::ruta().and_then(|r| morgan_ipc::foto::leer(&r))
+        && let Some(ruta) = morgan_ipc::foto::ruta()
     {
-        estado.foto = f;
+        match morgan_ipc::foto::leer(&ruta) {
+            Some(f) => estado.foto = f,
+            None => esperar_foto(ruta, avisos.clone()),
+        }
     }
     if let Some(el) = &eleccion {
         estado.aplicar(Cambio::Elegir {
@@ -368,7 +377,7 @@ impl App {
         else {
             return;
         };
-        eprintln!("morgan-greet: el teclado no entró; se enfoca {nombre}");
+        crate::greeter::anotar(&format!("el teclado no entró; se enfoca {nombre}")); // no-tr
         crate::foco::pedir(&nombre, (x + w / 2, y + h / 2));
     }
 
@@ -680,6 +689,9 @@ impl App {
         }
         self.superficies.clear();
         let _ = self.conn.roundtrip();
+        if self.greeter {
+            crate::greeter::anotar("pantalla cerrada"); // no-tr
+        }
         xray::poner(false);
         if let Some(l) = &self.logind {
             let (tx, rx) = mpsc::channel();
@@ -761,6 +773,19 @@ fn lanzar_logind(avisos: Sender<Aviso>) -> (async_channel::Sender<ALogind>, mpsc
     (tx, rx_hint)
 }
 
+fn esperar_foto(ruta: std::path::PathBuf, avisos: Sender<Aviso>) {
+    std::thread::spawn(move || {
+        let hasta = std::time::Instant::now() + morgan_ipc::foto::ESPERA;
+        while std::time::Instant::now() < hasta {
+            std::thread::sleep(Duration::from_millis(20));
+            if let Some(f) = morgan_ipc::foto::leer(&ruta) {
+                let _ = avisos.send(Aviso::Foto(Box::new(f)));
+                return;
+            }
+        }
+    });
+}
+
 fn bloquear_sigusr1() {
     // SAFETY: máscara local inicializada con sigemptyset antes de usarse.
     unsafe {
@@ -771,7 +796,7 @@ fn bloquear_sigusr1() {
     }
 }
 
-/// SIGUSR1 desbloquea, como en `morgan-lock`.
+/// SIGUSR1 desbloquea (`Ajustes::senal`).
 fn esperar_sigusr1(avisos: Sender<Aviso>) {
     std::thread::spawn(move || {
         // SAFETY: igual que arriba; sigwait escribe la señal en `sig`.
@@ -795,7 +820,7 @@ impl SessionLockHandler for App {
             let _ = l.send_blocking(ALogind::Marcar(true, None));
         }
         if self.greeter {
-            eprintln!("morgan-greet: bloqueado");
+            crate::greeter::anotar("pantalla lista"); // no-tr
             // El tiempo de que las superficies se mapeen y Hyprland reparta el foco.
             let _ = self.bucle.insert_source(
                 Timer::from_duration(Duration::from_millis(300)),
@@ -962,7 +987,7 @@ impl SeatHandler for App {
         }
         if c == Capability::Keyboard && self.teclado.is_none() {
             if self.greeter {
-                eprintln!("morgan-greet: hay teclado");
+                crate::greeter::anotar("hay teclado"); // no-tr
             }
             match self.asientos.get_keyboard_with_repeat(
                 qh,
@@ -1019,7 +1044,7 @@ impl KeyboardHandler for App {
                 .and_then(|id| self.superficies.iter().find(|s| s.id == id))
                 .and_then(|s| self.salidas.info(&s.salida))
                 .and_then(|i| i.name);
-            eprintln!("morgan-greet: el teclado entró en {salida:?}");
+            crate::greeter::anotar(&format!("el teclado entró en {salida:?}")); // no-tr
         }
         if !self.puntero_visto
             && let Some(id) = self.con_teclado

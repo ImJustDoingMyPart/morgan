@@ -5,6 +5,7 @@ pub mod config_rota;
 pub mod markup;
 pub mod modelo;
 pub mod servidor;
+pub mod sin_bloqueo;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -156,6 +157,11 @@ impl Notificaciones {
     /// El aviso fijo de una `config.toml` que no se pudo leer (`config_rota`).
     pub fn config_rota(&self, detalle: &str) {
         self.interna(config_rota::notificacion(detalle, servidor::ahora()));
+    }
+
+    /// La sesión no se pudo bloquear antes de suspender (`sin_bloqueo`).
+    pub fn sin_bloqueo(&self, f: crate::idle::Falla) {
+        self.interna(sin_bloqueo::notificacion(f, servidor::ahora()));
     }
 
     pub fn captura(&self, ruta: &Path) -> Result<(), String> {

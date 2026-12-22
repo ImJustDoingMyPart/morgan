@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+Fixed: morgan suspended the PC even if the lock screen had not started. When idle it now locks first, and if that fails within 10 s it leaves the PC on and tells you. A suspend you ask for yourself cannot be held back: if the lock is late, it is requested again on wake-up and you are told too.
+
+The lock screen starts without waiting for the data on its cards (network, keyboard, player), which show up when they arrive.
+
+The lock and login screens leave no memory dumps if they crash, since those would contain the password, and another program of the same user cannot read their memory. morgan does the same while a password prompt or a network's QR code is on screen.
+
+The SIGUSR1 signal no longer unlocks the session. `loginctl unlock-session` still works.
+
+On Umbriel, `morgan-greet` no longer starts the applications' autostart (KDE Connect, portals, audio) before you log in, keeps its shader cache, and writes timestamped logs to `/var/lib/morgan-greet` (`pantalla.log` and `compositor.log`). `install` also writes `/etc/pam.d/greetd-greeter`, so the greeter session does not try to unlock a keyring it does not have. To add it to a greeter that is already installed: `sudo morgan-greet install --apply`.
+
 Fixed: if the part of morgan that draws the bar, the dock, the on-screen notices or the launcher and control center crashed, morgan kept running without it and `morganctl` still reported success. It now exits and systemd restarts it. After five failures in a minute it is left as failed.
 
 Fixed: Matugen ignored the Type, Mode and Contrast set in Appearance, so it always came out dark and tonal. It now reads `type`, `mode` and `contrast` from `config.toml`, and Matugen in light mode works.

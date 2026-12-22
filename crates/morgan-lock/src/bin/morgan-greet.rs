@@ -28,6 +28,7 @@ use morgan_idioma::{tr, trf};
 const USO: &str = "uso: morgan-greet [--compositor hyprland|umbriel] [pantalla [--demo] | install [--apply] | restore [--apply]] [--raiz DIR]"; // no-tr
 
 fn main() -> ExitCode {
+    morgan_lock::volcado::impedir();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
     // `--raiz` es para probar el instalador sin root, sobre una copia de /etc y /var.
@@ -114,20 +115,37 @@ fn lanzar(compositor: Option<String>) -> ExitCode {
             greeter::config_hyprland(&pantalla, &teclado, &monitores),
         ),
     };
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+    // La pone pam_systemd, y el compositor tampoco arranca sin ella.
+    let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|d| d.is_dir())
-        .unwrap_or_else(std::env::temp_dir)
-        .join("morgan-greet");
+        .map(|d| d.join("morgan-greet"))
+    else {
+        eprintln!("morgan-greet: falta XDG_RUNTIME_DIR");
+        return ExitCode::FAILURE;
+    };
     let ruta = dir.join(archivo);
-    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&ruta, config)) {
+    if let Err(e) = greeter::carpeta_privada(&dir).and_then(|()| std::fs::write(&ruta, config)) {
         eprintln!("morgan-greet: {}: {e}", ruta.display());
         return ExitCode::FAILURE;
     }
+    // El usuario greeter no tiene home (es `/`): sin esto, los shaders se compilan en cada
+    // arranque.
+    let cache = Path::new(BASE).join("cache");
+    if greeter::carpeta_privada(&cache).is_ok() {
+        // SAFETY: todavía hay un solo hilo.
+        unsafe { std::env::set_var("XDG_CACHE_HOME", &cache) };
+    }
+    registro(greeter::REGISTRO_COMPOSITOR, true);
     let e = match compositor.as_str() {
-        // `umbriel` y no `start-umbriel`: ese arma una sesión de systemd del usuario, y acá
-        // no hay usuario todavía.
+        // `umbriel` y no `start-umbriel`, que arma una sesión de systemd. El `umbriel` solo
+        // también la arranca (`umbriel-session.target`, con todo el autoarranque: KDE Connect,
+        // portales, audio) si encuentra al systemd o al bus del usuario, que están en
+        // `XDG_RUNTIME_DIR`. Con una carpeta propia no los encuentra: antes del login corren
+        // solo Umbriel y la pantalla.
         "umbriel" => Command::new("umbriel")
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .arg("-c")
             .arg(&ruta)
             .arg("-s")
@@ -235,6 +253,13 @@ fn instalar(raiz: Option<PathBuf>, compositor: Option<String>, aplicar: bool) ->
         .and_then(|t| pam_nuevo(&t));
     let respaldo_pam = greetd.with_file_name(nombre_respaldo_pam(&f));
 
+    // La sesión del greeter, sin llavero.
+    let pam_g = r.join(PAM_GREETER);
+    let pam_greeter_nueva = std::fs::read_to_string(&pam).ok().and_then(|t| {
+        let t = pam_nueva.clone().unwrap_or(t);
+        pam_greeter(&t, std::fs::read_to_string(&pam_g).ok().as_deref())
+    });
+
     println!("{}", trf!("Plan (compositor: {}):", nombre_visible(&compositor)));
     if del_paquete {
         println!("{}", trf!("  1. el greeter es el del paquete: {}", binario.display()));
@@ -287,6 +312,15 @@ fn instalar(raiz: Option<PathBuf>, compositor: Option<String>, aplicar: bool) ->
                 "  5. respaldar {} en {} y sumarle pam_gnome_keyring: la clave del greeter abre el llavero",
                 pam.display(),
                 respaldo_pam.display()
+            )
+        );
+    }
+    if pam_greeter_nueva.is_some() {
+        println!(
+            "{}",
+            trf!(
+                "  6. escribir {}: el de greetd sin el llavero, para la sesión del greeter",
+                pam_g.display()
             )
         );
     }
@@ -349,6 +383,12 @@ fn instalar(raiz: Option<PathBuf>, compositor: Option<String>, aplicar: bool) ->
         if let Some(n) = &pam_nueva {
             std::fs::copy(&pam, &respaldo_pam).map_err(|x| e(&respaldo_pam, x))?;
             reemplazar(&pam, n)?;
+        }
+        if let Some(n) = &pam_greeter_nueva {
+            let tmp = pam_g.with_extension("morgan-nuevo");
+            std::fs::write(&tmp, n).map_err(|x| e(&tmp, x))?;
+            permisos(&tmp, 0o644)?;
+            std::fs::rename(&tmp, &pam_g).map_err(|x| e(&pam_g, x))?;
         }
         Ok(())
     })();
@@ -482,6 +522,12 @@ fn restaurar(raiz: Option<PathBuf>, aplicar: bool) -> ExitCode {
             trf!("  y {} sobre {} (sin el llavero)", rp.display(), pam.display())
         );
     }
+    let pam_g = r.join(PAM_GREETER);
+    let pam_g_propio =
+        std::fs::read_to_string(&pam_g).is_ok_and(|t| t.starts_with(MARCA_PAM));
+    if pam_g_propio {
+        println!("{}", trf!("  y borrar {}", pam_g.display()));
+    }
     println!("{}", tr!("Vale desde el próximo arranque: greetd no se reinicia."));
     if !aplicar {
         println!("{}", tr!("Nada cambió. Para hacerlo: sudo morgan-greet restore --apply"));
@@ -495,6 +541,13 @@ fn restaurar(raiz: Option<PathBuf>, aplicar: bool) -> ExitCode {
     let hecho = volver(&respaldo, &greetd).and_then(|()| match &respaldo_pam {
         Some(rp) => volver(rp, &pam),
         None => Ok(()),
+    });
+    let hecho = hecho.and_then(|()| {
+        if pam_g_propio {
+            std::fs::remove_file(&pam_g).map_err(|e| format!("{}: {e}", pam_g.display()))
+        } else {
+            Ok(())
+        }
     });
     match hecho {
         Ok(()) => {
@@ -510,7 +563,8 @@ fn restaurar(raiz: Option<PathBuf>, aplicar: bool) -> ExitCode {
 
 fn pantalla(demo: bool) -> ExitCode {
     if !demo {
-        registro();
+        registro(greeter::REGISTRO_PANTALLA, false);
+        greeter::anotar("arranca la pantalla"); // no-tr
     }
     let mut usuarios =
         greeter::usuarios(&std::fs::read_to_string("/etc/passwd").unwrap_or_default());
@@ -555,6 +609,7 @@ fn pantalla(demo: bool) -> ExitCode {
         return pantalla::correr(Ajustes {
             verificador: Box::new(Demo),
             logind: false,
+            senal: true,
             xray: false,
             rutas: Rutas::del_home(),
             eleccion,
@@ -586,23 +641,27 @@ fn pantalla(demo: bool) -> ExitCode {
             s,
         }),
         logind: false,
+        senal: false,
         xray: false,
         rutas: Some(rutas),
         eleccion,
     })
 }
 
-/// Lo que la pantalla escribe en stderr va a `/var/lib/morgan-greet/pantalla.log`, que se
-/// vacía en cada arranque: greetd no guarda la salida del greeter, y sin esto no queda rastro
-/// de qué pasó al prender la máquina (p. ej., si el teclado entró). Si no se puede abrir,
-/// sigue a stderr.
-fn registro() {
+/// Lo que se escribe en stderr (y, con `salida`, en stdout) va a un archivo de
+/// `/var/lib/morgan-greet` que se vacía en cada arranque: greetd no guarda la salida del greeter,
+/// y sin esto no queda rastro de qué pasó al prender la máquina (p. ej., si el teclado entró). Si
+/// no se puede abrir, sigue a stderr.
+fn registro(nombre: &str, salida: bool) {
     use std::os::fd::AsRawFd;
-    let ruta = Path::new(BASE).join("pantalla.log");
+    let ruta = Path::new(BASE).join(nombre);
     match std::fs::File::create(&ruta) {
-        // SAFETY: dup2 sobre descriptores abiertos; el archivo queda abierto como fd 2.
+        // SAFETY: dup2 sobre descriptores abiertos; el archivo queda abierto como fd 2 (y 1).
         Ok(f) => unsafe {
             libc::dup2(f.as_raw_fd(), 2);
+            if salida {
+                libc::dup2(f.as_raw_fd(), 1);
+            }
         },
         Err(e) => eprintln!("morgan-greet: {}: {e}", ruta.display()),
     }
@@ -619,7 +678,13 @@ struct Entrar {
 
 impl Verificador for Entrar {
     fn verificar(&mut self, clave: Secreto) -> Resultado {
-        self.greetd.verificar(clave)
+        greeter::anotar("se manda la clave"); // no-tr
+        let r = self.greetd.verificar(clave);
+        greeter::anotar(match r {
+            Resultado::Bien => "greetd aceptó", // no-tr
+            _ => "greetd no aceptó",            // no-tr
+        });
+        r
     }
 
     fn elegir(&mut self, u: usize, s: usize) {

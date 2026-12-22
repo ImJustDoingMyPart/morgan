@@ -24,6 +24,7 @@ pub mod pintor;
 pub mod sistema;
 pub mod tarjetas;
 pub mod verificar;
+pub mod volcado;
 mod xray;
 
 pub(crate) use morgan_motor::texto;

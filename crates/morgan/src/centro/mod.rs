@@ -159,6 +159,7 @@ struct Pedido {
     ocupado: bool,
     /// El número del último fallo (de `generacion`, que siempre sube).
     fallos: u64,
+    _sin_volcado: crate::volcado::SinVolcado,
 }
 
 struct QrAbierto {
@@ -166,6 +167,7 @@ struct QrAbierto {
     generacion: u64,
     /// `None` hasta que NetworkManager da el SSID y la clave: la tarjeta ya está abierta.
     datos: Option<red::DatosQr>,
+    _sin_volcado: crate::volcado::SinVolcado,
 }
 
 /// Al portapapeles con `--sensitive`: el historial (cliphist) no la guarda.
@@ -1341,6 +1343,7 @@ impl Centro {
             ruta: ruta.clone(),
             generacion: self.generacion(),
             datos: None,
+            _sin_volcado: crate::volcado::SinVolcado::nuevo(),
         }));
         self.pintar_red();
         let yo = self.clone();
@@ -1392,6 +1395,7 @@ impl Centro {
             aviso: None,
             ocupado: false,
             fallos: 0,
+            _sin_volcado: crate::volcado::SinVolcado::nuevo(),
         });
         i.clave.replace(nuevo);
         self.pintar_red();

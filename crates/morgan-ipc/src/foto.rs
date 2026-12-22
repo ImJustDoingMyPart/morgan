@@ -1,5 +1,5 @@
 //! La foto de datos del bloqueo (etapa 3 de las tarjetas): morgan la escribe en
-//! `$XDG_RUNTIME_DIR` justo antes de arrancar `morgan-lock` y el bloqueo la lee una vez. El
+//! `$XDG_RUNTIME_DIR` mientras arranca `morgan-lock`, que la lee cuando está (`ESPERA`). El
 //! bloqueo no consulta nada por su cuenta (el greeter ni siquiera tiene sesión). Lo que falta
 //! en la foto es una tarjeta o una fila que no aparece.
 
@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 /// Una foto más vieja que esto es de un bloqueo anterior: no se muestra.
 pub const CADUCA: Duration = Duration::from_secs(120);
+/// Cuánto la busca el bloqueo, ya en pantalla: un poco más de lo que morgan tarda como mucho.
+pub const ESPERA: Duration = Duration::from_secs(2);
 const ARCHIVO: &str = "morgan-lock-foto.json";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

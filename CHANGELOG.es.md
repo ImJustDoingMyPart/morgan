@@ -4,6 +4,16 @@
 
 ## Sin publicar
 
+Corregido: morgan suspendía la PC aunque la pantalla de bloqueo no hubiera arrancado. Por inactividad ahora bloquea primero, y si no lo logra en 10 s deja la PC prendida y avisa. Una suspensión pedida a mano no se puede frenar: si el bloqueo no llega a tiempo, se vuelve a pedir al despertar y también se avisa.
+
+El bloqueo arranca sin esperar los datos de las tarjetas (red, teclado, reproductor), que aparecen cuando llegan.
+
+La pantalla de bloqueo y la de inicio de sesión no dejan volcados de memoria si se caen, porque tendrían la clave adentro, y otro programa del mismo usuario no puede leerles la memoria. morgan hace lo mismo mientras hay un pedido de clave o el QR de una red en pantalla.
+
+La señal SIGUSR1 ya no desbloquea la sesión. `loginctl unlock-session` sigue funcionando.
+
+`morgan-greet` en Umbriel ya no arranca el autoarranque de las aplicaciones (KDE Connect, portales, audio) antes de entrar, guarda la caché de shaders y deja sus registros con la hora en `/var/lib/morgan-greet` (`pantalla.log` y `compositor.log`). `install` escribe además `/etc/pam.d/greetd-greeter`, para que la sesión del greeter no intente abrir un llavero que no tiene. Para sumarlo a un greeter ya instalado: `sudo morgan-greet install --apply`.
+
 Corregido: si se caía la parte de morgan que dibuja la barra, el dock, los avisos en pantalla o el launcher y el centro de control, morgan seguía andando sin ella y `morganctl` contestaba que todo bien. Ahora se cierra y systemd lo reinicia. Tras cinco caídas en un minuto queda como fallado.
 
 Corregido: Matugen ignoraba el Tipo, el Modo y el Contraste elegidos en Apariencia, así que siempre salía oscuro y tonal. Ahora lee `type`, `mode` y `contrast` de `config.toml`, y Matugen en modo claro funciona.

@@ -3,7 +3,8 @@
 //!   morgan-lock [--pam SERVICIO] [--sin-logind]
 //!
 //! `--pam vlock` y `--sin-logind` son para probarlo en un Hyprland anidado: un fallo no suma
-//! a faillock y no se toca el `LockedHint` de la sesión real.
+//! a faillock y no se toca el `LockedHint` de la sesión real. Con `--sin-logind`, además,
+//! SIGUSR1 desbloquea; sin eso se ignora.
 //!
 //! Todo lo que se ve y se tipea está en la biblioteca (`pantalla.rs`); acá, PAM.
 
@@ -36,6 +37,7 @@ fn opciones() -> Result<Opciones, String> {
 }
 
 fn main() -> ExitCode {
+    morgan_lock::volcado::impedir();
     let o = match opciones() {
         Ok(o) => o,
         Err(e) => {
@@ -60,6 +62,8 @@ fn main() -> ExitCode {
             usuario,
         }),
         logind: o.logind,
+        // Solo en las pruebas: en la sesión real, ninguna señal desbloquea.
+        senal: !o.logind,
         xray: true,
         rutas: Rutas::del_home(),
         eleccion: None,

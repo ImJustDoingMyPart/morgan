@@ -36,6 +36,7 @@ use crate::centro::Centro;
 use crate::centro::hilo::Orden;
 use crate::centro::vista::{EventoPermiso, VistaPermiso};
 use ayudante::DelAyudante;
+use crate::volcado::SinVolcado;
 use secreto::Secreto;
 
 const RUTA: &str = "/org/morgan/polkit";
@@ -81,6 +82,7 @@ struct Actual {
     pedido: Pedido,
     vista: VistaPermiso,
     intento: Option<Intento>,
+    _sin_volcado: SinVolcado,
 }
 
 struct Intento {
@@ -199,11 +201,13 @@ impl Polkit {
             generacion: self.generacion(),
             ..VistaPermiso::default()
         };
+        let sin_volcado = SinVolcado::nuevo();
         let _ = i.hilo.send(Orden::PermisoAbrir(vista.clone()));
         i.actual.replace(Some(Actual {
             pedido,
             vista,
             intento: None,
+            _sin_volcado: sin_volcado,
         }));
     }
 

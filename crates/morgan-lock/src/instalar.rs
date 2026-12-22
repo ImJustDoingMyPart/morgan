@@ -14,6 +14,9 @@
 //! 4. Si está `pam_gnome_keyring`, lo suma a `/etc/pam.d/greetd` (respaldado junto a la config de greetd): la clave
 //!    del greeter abre el llavero al entrar (Roberto, 2026-11-07). Sin inicio automático,
 //!    nadie más lo abría.
+//! 5. Escribe `/etc/pam.d/greetd-greeter`, el servicio que greetd usa para la sesión del greeter
+//!    si existe (sin él usa el de entrar): el mismo, sin el llavero, que el usuario `greeter` no
+//!    tiene. `restore` lo saca si lo escribió morgan.
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +26,9 @@ pub const BINARIO: &str = "usr/lib/morgan/morgan-greet";
 pub const ESTADO: &str = "var/lib/morgan-greet";
 pub const GREETD: &str = "etc/greetd/config.toml";
 pub const PAM: &str = "etc/pam.d/greetd";
+pub const PAM_GREETER: &str = "etc/pam.d/greetd-greeter";
+/// La primera línea del que escribe morgan: uno sin ella es de otro y no se toca.
+pub const MARCA_PAM: &str = "# Generado por morgan-greet install.";
 pub const PAM_LLAVERO: &str = "usr/lib/security/pam_gnome_keyring.so";
 const PREFIJO_RESPALDO: &str = "config.toml.morgan-";
 /// Junto a la config de greetd, no en `/etc/pam.d`: ahí cada archivo es un servicio de PAM.
@@ -190,6 +196,20 @@ pub fn pam_nuevo(actual: &str) -> Option<String> {
     let mut s = v.join("\n");
     s.push('\n');
     Some(s)
+}
+
+/// `/etc/pam.d/greetd-greeter`: el servicio de greetd sin el llavero. `None` si el que está ya es
+/// igual, o si lo escribió otro.
+pub fn pam_greeter(greetd: &str, actual: Option<&str>) -> Option<String> {
+    if actual.is_some_and(|a| !a.starts_with(MARCA_PAM)) {
+        return None;
+    }
+    let mut s = format!("{MARCA_PAM}\n");
+    for l in greetd.lines().filter(|l| !l.contains("pam_gnome_keyring")) {
+        s.push_str(l);
+        s.push('\n');
+    }
+    (actual != Some(s.as_str())).then_some(s)
 }
 
 /// El respaldo más nuevo de `dir` (el nombre lleva la fecha, así que ordena solo) que no
@@ -443,6 +463,16 @@ user = "greeter"
              session    optional     pam_gnome_keyring.so auto_start\n"
         );
         assert_eq!(pam_nuevo(&n), None);
+    }
+
+    #[test]
+    fn el_pam_del_greeter_es_el_de_greetd_sin_llavero() {
+        let con_llavero = pam_nuevo(PAM_DE_ARCH).unwrap();
+        let g = pam_greeter(&con_llavero, None).unwrap();
+        assert_eq!(g, format!("{MARCA_PAM}\n{PAM_DE_ARCH}"));
+        assert_eq!(pam_greeter(&con_llavero, Some(&g)), None, "ya está");
+        assert!(pam_greeter(&con_llavero, Some(&format!("{MARCA_PAM}\nviejo\n"))).is_some());
+        assert_eq!(pam_greeter(&con_llavero, Some("auth required x.so\n")), None, "es de otro");
     }
 
     #[test]

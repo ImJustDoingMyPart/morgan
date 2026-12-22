@@ -1,5 +1,5 @@
-//! La foto de datos del bloqueo (`morgan_ipc::foto`): se toma al llegar la señal `Lock` y se
-//! escribe antes de arrancar `morgan-lock`. Cada dato sale de lo que morgan ya sabe leer; lo
+//! La foto de datos del bloqueo (`morgan_ipc::foto`): se toma al llegar la señal `Lock`,
+//! mientras `morgan-lock` arranca: el bloqueo no la espera, y la muestra cuando llega. Cada dato sale de lo que morgan ya sabe leer; lo
 //! que no hay (una PC sin batería, un clima sin ciudad) queda fuera y su fila no aparece.
 
 use std::time::Duration;
@@ -9,12 +9,12 @@ use morgan_ipc::foto::{self, Aviso, Bateria, Clima, Foto, Red, Reproduccion};
 use crate::bateria::{self, Carga};
 use crate::{clima, comando, config, mpris, notificaciones::modelo::Notificacion};
 
-/// Lo más que se espera por los datos: el bloqueo no se demora por un `nmcli` lento.
+/// Lo más que se espera por los datos; el bloqueo los busca hasta `foto::ESPERA`.
 const TOPE: Duration = Duration::from_millis(1500);
 
 pub async fn escribir(config_clima: &config::Clima, avisos: Vec<Aviso>) {
     let Some(ruta) = foto::ruta() else { return };
-    // Si no se puede escribir una nueva, la vieja no se queda.
+    // Antes del primer `await`, o sea antes de que arranque el bloqueo: no lee la vieja.
     let _ = std::fs::remove_file(&ruta);
     let datos = futures_lite::future::or(tomar(config_clima, avisos), async {
         glib::timeout_future(TOPE).await;

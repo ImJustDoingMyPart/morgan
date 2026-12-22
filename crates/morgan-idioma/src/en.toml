@@ -1071,6 +1071,12 @@
 # notificaciones/config_rota.rs y menu/mod.rs (config.toml rota)
 "la config tiene un error: arreglala y tocá «Reintentar» en su aviso" = "the config has an error: fix it and press “Retry” on its notice"
 "línea {}, columna {}: {}" = "line {}, column {}: {}"
+"La PC no se suspendió" = "The PC did not suspend"
+"La pantalla de bloqueo no arrancó, así que quedó prendida y sin bloquear." = "The lock screen did not start, so it stayed on and unlocked."
+"Se suspendió sin bloquear" = "Suspended without locking"
+"La pantalla de bloqueo no llegó a tiempo. Se volvió a pedir al despertar." = "The lock screen did not start in time. It was requested again on wake-up."
+"  6. escribir {}: el de greetd sin el llavero, para la sesión del greeter" = "  6. write {}: greetd's own without the keyring, for the greeter session"
+"  y borrar {}" = "  and delete {}"
 "La config tiene un error" = "The config has an error"
 "{}\nmorgan arrancó con lo de fábrica y el menú no guarda hasta que se arregle." = "{}\nmorgan started with the defaults, and the menu won't save until it's fixed."
 "Reintentar" = "Retry"

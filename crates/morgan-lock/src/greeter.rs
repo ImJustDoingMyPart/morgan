@@ -16,6 +16,45 @@ use serde::{Deserialize, Serialize};
 use crate::perfil::Rutas;
 
 pub const BASE: &str = "/var/lib/morgan-greet";
+/// Lo que dice la pantalla y lo que dice su compositor, cada uno del último arranque: greetd no
+/// guarda la salida del greeter.
+pub const REGISTRO_PANTALLA: &str = "pantalla.log";
+pub const REGISTRO_COMPOSITOR: &str = "compositor.log";
+
+/// Una línea del registro de la pantalla, con la hora como la escribe Umbriel en el suyo.
+pub fn anotar(que: &str) {
+    eprintln!("{} morgan-greet: {que}", hora());
+}
+
+/// La hora local, `21:04:05.123`.
+fn hora() -> String {
+    // SAFETY: punteros a locales del tamaño que piden.
+    let (tm, ms) = unsafe {
+        let mut ts: libc::timespec = std::mem::zeroed();
+        libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts);
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&ts.tv_sec, &mut tm);
+        (tm, ts.tv_nsec / 1_000_000)
+    };
+    format!("{:02}:{:02}:{:02}.{ms:03}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+}
+
+/// Una carpeta de este usuario y de nadie más (0700). Una que ya existe tiene que ser suya de
+/// verdad: ni un enlace ni la de otro.
+pub fn carpeta_privada(p: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    match std::fs::DirBuilder::new().mode(0o700).create(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let m = std::fs::symlink_metadata(p)?;
+            // SAFETY: `geteuid` no falla.
+            if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } {
+                return Err(std::io::Error::other("no es una carpeta de este usuario")); // no-tr
+            }
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700))
+        }
+        r => r,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Usuario {
@@ -771,6 +810,25 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn la_carpeta_privada_no_acepta_un_enlace() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("morgan-greet-priv-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let d = base.join("run");
+        let modo = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        carpeta_privada(&d).unwrap();
+        assert_eq!(modo(&d), 0o700);
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        carpeta_privada(&d).unwrap();
+        assert_eq!(modo(&d), 0o700, "la que ya estaba se cierra");
+        let enlace = base.join("enlace");
+        std::os::unix::fs::symlink(&d, &enlace).unwrap();
+        assert!(carpeta_privada(&enlace).is_err());
+        assert!(carpeta_privada(Path::new("/usr")).is_err(), "la de otro");
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

@@ -52,6 +52,10 @@ pub enum Accion {
 /// al tope.
 const ESPERA_BLOQUEO: Duration = Duration::from_secs(4);
 
+/// Antes de suspender por inactividad no hay tope de logind: se espera más, y sin bloqueo no se
+/// suspende.
+const ESPERA_BLOQUEO_IDLE: Duration = Duration::from_secs(10);
+
 /// Lo que tarda `Despertar` en quedar inactiva: después, cualquier tecla prende.
 const DESPERTAR_MS: u32 = 100;
 
@@ -158,14 +162,30 @@ struct Inner {
     logind: RefCell<Option<Rc<Logind>>>,
     unidad: RefCell<Option<Rc<Unidad>>>,
     inhibidor: RefCell<Option<OwnedFd>>,
-    esperando: RefCell<Option<async_channel::Sender<()>>>,
+    esperando: RefCell<Vec<async_channel::Sender<()>>>,
     oyentes: RefCell<Vec<Rc<dyn Fn()>>>,
     _screensaver: RefCell<Option<zbus::Connection>>,
-    /// Lo que se hace con la señal `Lock` antes de arrancar `morgan-lock` (la foto de datos).
-    antes_de_bloquear: RefCell<Option<AntesDeBloquear>>,
+    /// Lo que se hace con la señal `Lock` mientras arranca `morgan-lock` (la foto de datos).
+    al_bloquear: RefCell<Option<AlBloquear>>,
+    /// Se cumplió el tiempo de suspender y nada lo canceló: una tecla o un inhibidor que llegan
+    /// mientras se espera el bloqueo frenan la suspensión.
+    por_suspender: Cell<bool>,
+    /// La máquina se suspendió sin que la sesión llegara a bloquearse.
+    sin_bloqueo: Cell<bool>,
+    al_fallar: RefCell<Option<AlFallar>>,
 }
 
-type AntesDeBloquear = Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>;
+/// La sesión no se pudo bloquear antes de suspender.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Falla {
+    /// Por inactividad: la máquina quedó prendida.
+    NoSuspendio,
+    /// Lo pidió el usuario u otro programa, y logind no espera más de `InhibitDelayMaxSec`.
+    SuspendioSinBloquear,
+}
+
+type AlFallar = Rc<dyn Fn(Falla)>;
+type AlBloquear = Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>;
 
 impl Idle {
     pub fn new(config: &config::Idle, compositor: Compositor) -> Self {
@@ -195,7 +215,10 @@ impl Idle {
                 esperando: RefCell::default(),
                 oyentes: RefCell::default(),
                 _screensaver: RefCell::default(),
-                antes_de_bloquear: RefCell::default(),
+                al_bloquear: RefCell::default(),
+                por_suspender: Cell::new(false),
+                sin_bloqueo: Cell::new(false),
+                al_fallar: RefCell::default(),
             }),
         };
         let yo = idle.clone();
@@ -367,6 +390,7 @@ impl Idle {
     /// arranca no se tapa).
     fn recalcular(&self) {
         self.cancelar_fundido();
+        self.inner.por_suspender.set(false);
         if let Some(n) = self.inner.notificador.borrow().as_ref() {
             n.poner(&tiempos(&self.inner.config.borrow(), self.inhibido()));
         }
@@ -388,7 +412,12 @@ impl Idle {
                 }
             }
             (Accion::Despertar, false) => self.prender(),
-            (Accion::Suspender, true) => self.suspender_por_idle(),
+            (Accion::Suspender, si) => {
+                self.inner.por_suspender.set(si);
+                if si {
+                    self.suspender_por_idle();
+                }
+            }
             (Accion::Pulso, si) => {
                 self.inner.pulso.set(si);
                 if si {
@@ -551,32 +580,81 @@ impl Idle {
         }
     }
 
-    /// Sin logind no hace nada: suspendería la máquina.
+    /// Primero el bloqueo y después la suspensión: si la sesión no queda bloqueada, la máquina
+    /// sigue prendida y se avisa. Sin logind no hace nada: suspendería la máquina.
     fn suspender_por_idle(&self) {
-        let logind = self.inner.logind.borrow().clone();
+        let yo = self.clone();
         glib::MainContext::default().spawn_local(async move {
-            if let Some(l) = logind
-                && let Err(e) = l.suspender().await
-            {
+            let Some(l) = yo.inner.logind.borrow().clone() else {
+                return;
+            };
+            let bloqueada = yo.asegurar_bloqueo(&l, ESPERA_BLOQUEO_IDLE).await;
+            if !yo.inner.por_suspender.get() {
+                return;
+            }
+            if !bloqueada {
+                eprintln!("morgan: idle: la sesión no se bloqueó; no se suspende");
+                yo.fallar(Falla::NoSuspendio);
+                return;
+            }
+            if let Err(e) = l.suspender().await {
                 eprintln!("morgan: idle: suspender: {e}");
             }
         });
     }
 
-    /// Lo que corre (y se espera, con su propio tope) entre la señal `Lock` y el arranque de
-    /// `morgan-lock`.
-    pub fn antes_de_bloquear<F, Fut>(&self, f: F)
+    /// Pide el bloqueo si hace falta y espera a que la sesión quede bloqueada. Dice si quedó.
+    async fn asegurar_bloqueo(&self, l: &Logind, tope: Duration) -> bool {
+        if l.bloqueada().await.unwrap_or(false) {
+            return true;
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        self.inner.esperando.borrow_mut().push(tx);
+        if let Err(e) = l.bloquear().await {
+            eprintln!("morgan: idle: bloquear antes de suspender: {e}");
+        }
+        // `LockedHint` pudo cambiar antes de que se armara la espera.
+        if l.bloqueada().await.unwrap_or(false) {
+            return true;
+        }
+        futures_lite::future::or(
+            async {
+                let _ = rx.recv().await;
+            },
+            async {
+                glib::timeout_future(tope).await;
+            },
+        )
+        .await;
+        l.bloqueada().await.unwrap_or(false)
+    }
+
+    /// Quién avisa que la sesión no se pudo bloquear.
+    pub fn al_fallar(&self, f: impl Fn(Falla) + 'static) {
+        self.inner.al_fallar.replace(Some(Rc::new(f)));
+    }
+
+    fn fallar(&self, f: Falla) {
+        let oyente = self.inner.al_fallar.borrow().clone();
+        if let Some(o) = oyente {
+            o(f);
+        }
+    }
+
+    /// Lo que corre a la vez que arranca `morgan-lock`: el bloqueo no lo espera. Lo que hace
+    /// antes de su primer `await` ocurre antes de pedir el arranque.
+    pub fn al_bloquear<F, Fut>(&self, f: F)
     where
         F: Fn() -> Fut + 'static,
         Fut: std::future::Future<Output = ()> + 'static,
     {
         self.inner
-            .antes_de_bloquear
+            .al_bloquear
             .replace(Some(Rc::new(move || Box::pin(f()))));
     }
 
-    async fn preparar_bloqueo(&self) {
-        let f = self.inner.antes_de_bloquear.borrow().clone();
+    async fn acompanar_bloqueo(&self) {
+        let f = self.inner.al_bloquear.borrow().clone();
         if let Some(f) = f {
             f().await;
         }
@@ -642,8 +720,11 @@ impl Idle {
                     l1.al_lock(move || {
                         let y = y1.clone();
                         glib::MainContext::default().spawn_local(async move {
-                            y.preparar_bloqueo().await;
-                            arrancar_morgan_lock();
+                            futures_lite::future::zip(
+                                y.acompanar_bloqueo(),
+                                arrancar_morgan_lock(),
+                            )
+                            .await;
                         });
                     })
                     .await,
@@ -701,7 +782,8 @@ impl Idle {
         }
     }
 
-    /// Soltar el inhibidor recién con la sesión bloqueada (o al tope de espera).
+    /// Soltar el inhibidor recién con la sesión bloqueada (o al tope de espera: un inhibidor
+    /// `delay` no puede frenar la suspensión, solo demorarla).
     fn suspender(&self, antes: bool) {
         let yo = self.clone();
         glib::MainContext::default().spawn_local(async move {
@@ -713,25 +795,17 @@ impl Idle {
                 yo.inner.apagadas.set(true);
                 yo.prender();
                 yo.tomar_inhibidor().await;
+                if yo.inner.sin_bloqueo.replace(false) {
+                    if !l.bloqueada().await.unwrap_or(false) {
+                        yo.bloquear();
+                    }
+                    yo.fallar(Falla::SuspendioSinBloquear);
+                }
                 return;
             }
-            if !l.bloqueada().await.unwrap_or(false) {
-                let (tx, rx) = async_channel::bounded(1);
-                yo.inner.esperando.replace(Some(tx));
-                if let Err(e) = l.bloquear().await {
-                    eprintln!("morgan: idle: bloquear antes de suspender: {e}");
-                }
-                // `LockedHint` pudo cambiar antes de que se armara la espera.
-                if !l.bloqueada().await.unwrap_or(false) {
-                    futures_lite::future::or(
-                        async {
-                            let _ = rx.recv().await;
-                        },
-                        glib::timeout_future(ESPERA_BLOQUEO),
-                    )
-                    .await;
-                }
-                yo.inner.esperando.take();
+            if !yo.asegurar_bloqueo(&l, ESPERA_BLOQUEO).await {
+                eprintln!("morgan: idle: se suspende sin que la sesión se haya bloqueado");
+                yo.inner.sin_bloqueo.set(true);
             }
             yo.inner.inhibidor.take();
         });
@@ -745,10 +819,10 @@ impl Idle {
         glib::MainContext::default().spawn_local(async move {
             yo.revisar_marca().await;
             yo.releer_bloqueo(&l).await;
-            if yo.inner.bloqueada.get()
-                && let Some(tx) = yo.inner.esperando.borrow().clone()
-            {
-                let _ = tx.try_send(());
+            if yo.inner.bloqueada.get() {
+                for tx in yo.inner.esperando.take() {
+                    let _ = tx.try_send(());
+                }
             }
         });
     }
@@ -813,25 +887,23 @@ fn registrar(r: zbus::Result<()>) {
 
 /// Fuera del cgroup de morgan, y arrancar una unidad activa no hace nada: dos bloqueos no se
 /// apilan.
-fn arrancar_morgan_lock() {
-    glib::MainContext::default().spawn_local(async {
-        let r: zbus::Result<OwnedObjectPath> = async {
-            let c = zbus::Connection::session().await?;
-            let p = Proxy::new(
-                &c,
-                "org.freedesktop.systemd1",
-                "/org/freedesktop/systemd1",
-                "org.freedesktop.systemd1.Manager",
-            )
-            .await?;
-            p.call("StartUnit", &("morgan-lock.service", "replace"))
-                .await
-        }
-        .await;
-        if let Err(e) = r {
-            eprintln!("morgan: idle: arrancar morgan-lock: {e}");
-        }
-    });
+async fn arrancar_morgan_lock() {
+    let r: zbus::Result<OwnedObjectPath> = async {
+        let c = zbus::Connection::session().await?;
+        let p = Proxy::new(
+            &c,
+            "org.freedesktop.systemd1",
+            "/org/freedesktop/systemd1",
+            "org.freedesktop.systemd1.Manager",
+        )
+        .await?;
+        p.call("StartUnit", &("morgan-lock.service", "replace"))
+            .await
+    }
+    .await;
+    if let Err(e) = r {
+        eprintln!("morgan: idle: arrancar morgan-lock: {e}");
+    }
 }
 
 fn lanzar_sin_logind() {

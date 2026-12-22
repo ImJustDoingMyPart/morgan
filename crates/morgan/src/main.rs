@@ -71,6 +71,7 @@ mod teclas;
 mod tema;
 mod toasts;
 mod ventanas;
+mod volcado;
 
 use std::cell::OnceCell;
 use std::process::ExitCode;
@@ -227,10 +228,12 @@ fn main() -> ExitCode {
         let idle = idle::Idle::new(&config.idle, compositor.clone());
         {
             let (clima, lista) = (config.clima.clone(), notificaciones.clone());
-            idle.antes_de_bloquear(move || {
+            idle.al_bloquear(move || {
                 let (clima, avisos) = (clima.clone(), foto::avisos(&lista.lista()));
                 async move { foto::escribir(&clima, avisos).await }
             });
+            let avisos = notificaciones.clone();
+            idle.al_fallar(move |f| avisos.sin_bloqueo(f));
         }
         let luz = luz::Luz::new(&config.luz, config.clima.coordenadas(), osd.clone());
         let brillo = brillo::Brillo::new();
