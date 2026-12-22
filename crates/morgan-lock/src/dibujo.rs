@@ -30,7 +30,7 @@ impl Rotulos {
 
     /// La versión incluye Bloq Mayús: cambia el aviso.
     pub fn version_de(e: &Estado) -> u64 {
-        e.version_textos * 2 + e.mayus as u64
+        e.version_textos * 4 + e.mayus as u64 + 2 * e.ojo as u64
     }
 }
 

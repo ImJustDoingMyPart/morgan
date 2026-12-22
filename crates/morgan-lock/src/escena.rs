@@ -140,6 +140,11 @@ pub enum Cambio {
         que: Option<Accion>,
         t: i64,
     },
+    /// El ojo de la clave: abierto la muestra.
+    Ojo {
+        si: bool,
+        t: i64,
+    },
     /// Lo que el puntero tiene encima (para aclarar la fila).
     Hover {
         que: Option<Toque>,
@@ -237,6 +242,9 @@ pub struct Estado {
     pub t_actividad: i64,
     /// Lo que tiene el puntero encima, lo que tuvo antes y desde cuándo.
     pub hover: Option<Toque>,
+    /// El ojo abierto y la clave que se muestra (`Orden::Revelar`).
+    pub ojo: bool,
+    pub texto: Option<crate::clave::Secreto>,
     /// La acción de energía que espera confirmación.
     pub armada: Option<Accion>,
     hover_previo: Option<Toque>,
@@ -281,6 +289,8 @@ impl Estado {
             t_agregado: i64::MIN / 2,
             t_actividad: 0,
             hover: None,
+            ojo: false,
+            texto: None,
             armada: None,
             hover_previo: None,
             t_hover: i64::MIN / 2,
@@ -434,6 +444,13 @@ impl Estado {
                 self.t_actividad = t;
                 if let Some(e) = &mut self.eleccion {
                     e.elegir_sesion(i, t);
+                }
+            }
+            Cambio::Ojo { si, t } => {
+                self.ojo = si;
+                self.t_actividad = t;
+                if !si {
+                    self.texto = None;
                 }
             }
             Cambio::Armar { que, t } => {

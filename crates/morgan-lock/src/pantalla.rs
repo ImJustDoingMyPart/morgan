@@ -212,6 +212,7 @@ pub fn correr(a: Ajustes) -> ExitCode {
         foto,
         armada: None,
         armado: 0,
+        ver: false,
         encima: None,
         puntero_en: None,
         serial_puntero: 0,
@@ -312,6 +313,8 @@ struct App {
     /// La acción de energía que espera su segundo toque, y cuántas veces se armó una.
     armada: Option<tarjetas::Accion>,
     armado: u32,
+    /// El ojo abierto: la clave se ve (coloreada) en vez de puntos.
+    ver: bool,
     /// El puntero está sobre algo que se toca.
     encima: Option<tarjetas::Toque>,
     /// La superficie y el punto (lógico) del puntero.
@@ -470,6 +473,9 @@ impl App {
         }
         let n = self.clave.len();
         let t = ahora();
+        if n != antes {
+            self.sincronizar_clave();
+        }
         if n > antes {
             // Tipear saca el fallo (el anillo vuelve; el temporizador viejo queda sin efecto).
             self.generacion += 1;
@@ -492,6 +498,7 @@ impl App {
         if !self.clave.is_empty() {
             self.clave.vaciar();
             self.pintor.cambio(Cambio::Vaciar { t });
+            self.sincronizar_clave();
         }
         if matches!(self.fallos, 1..) {
             self.normal();
@@ -561,6 +568,7 @@ impl App {
                 Some(tarjetas::Toque::Cuenta(i)) => self.intercambiar(i),
                 Some(tarjetas::Toque::Sesion) => self.siguiente_sesion(),
                 Some(tarjetas::Toque::Energia(a)) => self.energia(a),
+                Some(tarjetas::Toque::Ojo) => self.alternar_ojo(),
                 None => {}
             }
         }
@@ -589,6 +597,19 @@ impl App {
         }
     }
 
+    fn alternar_ojo(&mut self) {
+        self.ver = !self.ver;
+        self.pintor.cambio(Cambio::Ojo { si: self.ver, t: ahora() });
+        self.sincronizar_clave();
+    }
+
+    /// Con el ojo abierto el render recibe una copia de lo escrito cada vez que cambia; con el
+    /// ojo cerrado no recibe nada (y la que tenía se pisa).
+    fn sincronizar_clave(&mut self) {
+        let copia = (self.ver && !self.clave.is_empty()).then(|| self.clave.copia());
+        self.pintor.revelar(copia);
+    }
+
     fn desarmar(&mut self) {
         if self.armada.take().is_some() {
             self.pintor.cambio(Cambio::Armar { que: None, t: ahora() });
@@ -606,6 +627,7 @@ impl App {
         let clave = self.clave.tomar();
         let t = ahora();
         self.pintor.cambio(Cambio::Vaciar { t });
+        self.sincronizar_clave();
         self.generacion += 1;
         self.pintor.cambio(Cambio::Verificando { t });
         let tx = self.avisos.clone();

@@ -22,6 +22,9 @@ use crate::escena::{Cambio, Estado, ahora};
 use crate::texto::Textos;
 
 pub enum Orden {
+    /// La clave a la vista (ojo abierto), o `None` para borrarla del render. Va aparte de
+    /// `Cambio` porque es un secreto: no se clona ni se imprime.
+    Revelar(Option<crate::clave::Secreto>),
     /// Una superficie nueva o con otro tamaño (lógico) o escala.
     Superficie {
         id: u32,
@@ -50,6 +53,10 @@ impl Hilo {
     pub fn mandar(&self, o: Orden) {
         // Si el hilo se cayó no hay a quién avisarle; el principal sigue y puede desbloquear.
         let _ = self.ordenes.send(o);
+    }
+
+    pub fn revelar(&self, s: Option<crate::clave::Secreto>) {
+        self.mandar(Orden::Revelar(s));
     }
 
     pub fn cambio(&self, c: Cambio) {
@@ -164,6 +171,13 @@ impl Pintor {
                 // Cada cambio pide un cuadro: tipear, borrar o cambiar de sesión no animan
                 // nada por sí solos (el modelo queda quieto), pero hay que dibujarlos.
                 self.estado.aplicar(c);
+                for s in &mut self.salidas {
+                    s.sucio = true;
+                }
+            }
+            Orden::Revelar(s) => {
+                // El anterior se pisa al soltarse.
+                self.estado.texto = s;
                 for s in &mut self.salidas {
                     s.sucio = true;
                 }
@@ -305,12 +319,22 @@ mod tests {
             fecha: "jueves 22 de octubre".into(),
         });
         let t = 10_000 * MS;
-        // Con MORGAN_LOCK_ESCENA: `escribe`, `larga` y `larga1` (40 y 41 caracteres), `fallo`, `verifica`, `acierto`, `datos` (la foto completa) o `greeter` (varias cuentas).
+        // Con MORGAN_LOCK_ESCENA: `escribe`, `larga` y `larga1` (40 y 41 caracteres), `fallo`, `revela`, `revela_larga`, `verifica`, `acierto`, `datos` (la foto completa) o `greeter` (varias cuentas).
         match std::env::var("MORGAN_LOCK_ESCENA").as_deref() {
             Ok("escribe") => e.aplicar(Cambio::Agregar { n: 7, t: t - 3_000 * MS }),
             Ok("larga") | Ok("larga1") => {
                 let n = if std::env::var("MORGAN_LOCK_ESCENA").as_deref() == Ok("larga") { 40 } else { 41 };
                 e.aplicar(Cambio::Agregar { n, t: t - 3_000 * MS })
+            }
+            Ok("revela") | Ok("revela_larga") => {
+                let clave = if std::env::var("MORGAN_LOCK_ESCENA").as_deref() == Ok("revela") {
+                    "Hola-mundo_2026!"
+                } else {
+                    "correcta-caballo-bateria-7-grapa_2026!*"
+                };
+                e.aplicar(Cambio::Agregar { n: clave.chars().count(), t: t - 3_000 * MS });
+                e.aplicar(Cambio::Ojo { si: true, t: t - 3_000 * MS });
+                e.texto = Some(crate::clave::Secreto::new(clave.into()));
             }
             Ok("verifica") => e.aplicar(Cambio::Verificando { t: t - 300 * MS }),
             Ok("acierto") => e.aplicar(Cambio::Acierto { t: t - 190 * MS }),

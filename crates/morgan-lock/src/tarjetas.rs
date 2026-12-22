@@ -13,6 +13,7 @@ use vello::kurbo::{Affine, Circle, Rect, RoundedRect};
 use vello::peniko::{BlendMode, Fill, Gradient};
 
 use crate::bento::{self, Caja, Pieza};
+use crate::clave::Clase;
 use crate::dibujo;
 use crate::escena::{
     BLANCO, Color, DESTELLO_MS, Estado, MS, Modo, PUNTO_MS, Paleta, RELOJ_MS, acotar, con_alfa, mezclar, seg,
@@ -27,6 +28,7 @@ const NEGRITA: f32 = 700.0;
 /// Glifos de JetBrainsMono Nerd Font.
 const G_CANDADO: &str = "\u{f033e}";
 const G_OJO: &str = "\u{f0208}";
+const G_OJO_TACHADO: &str = "\u{f0209}";
 const G_MAYUS: &str = "\u{f0632}";
 const G_PANTALLA: &str = "\u{f0379}";
 const G_FLECHA: &str = "\u{f0140}";
@@ -61,6 +63,8 @@ pub enum Toque {
     Sesion,
     /// Una fila de energía.
     Energia(Accion),
+    /// El ojo de la caja de la clave: muestra u oculta lo escrito.
+    Ojo,
 }
 
 /// Lo que hacen las filas de energía.
@@ -111,6 +115,9 @@ pub fn toque(
     for (pieza, caja) in bento::colocar(&cols, ancho / factor, alto / factor, 1.0) {
         match pieza {
             Pieza::Cuenta { .. } => {
+                if dentro(zona_ojo(bento::clave(caja))) {
+                    return Some(Toque::Ojo);
+                }
                 if let Some(i) = (0..otras).find(|&i| dentro(bento::otra(caja, i))) {
                     return Some(Toque::Cuenta(i));
                 }
@@ -130,6 +137,39 @@ pub fn toque(
         }
     }
     None
+}
+
+/// Los matices de los números (azul) y los símbolos (rojo), como en Bitwarden. Se aplican al
+/// acento del tema, con su claridad y su croma (con un piso para que se distingan aunque el
+/// tema sea apagado), así que siguen el tema sin ser un color suelto.
+const MATIZ_NUMERO: f64 = 250.0;
+const MATIZ_SIMBOLO: f64 = 25.0;
+
+fn con_matiz(c: &Color, matiz: f64) -> Color {
+    let (l, croma, _) = morgan_color::a_oklch([c[0], c[1], c[2]].map(f64::from));
+    let [r, g, b] = morgan_color::de_oklch(l, croma.max(0.1), matiz);
+    [r as f32, g as f32, b as f32, c[3]]
+}
+
+/// El ojo dentro de la caja de la clave `f`: el ícono, a 8 del borde derecho.
+fn caja_ojo(f: Caja) -> Caja {
+    Caja {
+        x: f.der() - 8.0 - bento::ICONO_CAJA,
+        y: f.y + (f.h - bento::ICONO_CAJA) / 2.0,
+        w: bento::ICONO_CAJA,
+        h: bento::ICONO_CAJA,
+    }
+}
+
+/// Lo que se puede tocar del ojo: el ícono con margen, a toda la altura de la caja.
+fn zona_ojo(f: Caja) -> Caja {
+    let o = caja_ojo(f);
+    Caja {
+        x: o.x - 8.0,
+        y: f.y,
+        w: o.w + 16.0,
+        h: f.h,
+    }
 }
 
 /// Las que se dibujan: las de datos solo si la foto los trae.
@@ -353,6 +393,24 @@ impl Trazo<'_> {
             (y as f64 * self.k - h / 2.0).round(),
         );
         texto::dibujar_en(self.s, l, Affine::translate(esq), |_| color, 1.0);
+    }
+
+    /// Lo que mide de ancho un texto, en la escala de `bento`.
+    fn ancho_de(&mut self, txt: &str, px: f32, peso: f32) -> f32 {
+        let clave = (
+            txt.to_owned(),
+            (px * 100.0) as u32,
+            peso as u32,
+            (self.k * 100.0) as u32,
+        );
+        let textos = &mut *self.textos;
+        let k = self.k as f32;
+        let l = self
+            .cache
+            .textos
+            .entry(clave)
+            .or_insert_with(|| textos.armar_con_peso(&[(txt, 0)], px, peso, k));
+        (texto::caja(l).0 / self.k) as f32
     }
 
     /// Un glifo centrado en una caja de `ICONO_CAJA`.
@@ -898,11 +956,9 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
     let f = bento::clave(caja);
     let ico = tz.fila(f, dx);
     tz.icono(G_CANDADO, p.on_surface_variant, Caja { x: ico.x, ..ico });
-    let ojo = Caja {
-        x: ico.x + f.w - 16.0 - bento::ICONO_CAJA,
-        ..ico
-    };
-    tz.icono(G_OJO, p.on_surface_variant, ojo);
+    let ojo = caja_ojo(Caja { x: f.x + dx, ..f });
+    let color_ojo = mezclar(&p.on_surface_variant, &p.on_surface, e.hover_valor(Toque::Ojo, t));
+    tz.icono(if e.ojo { G_OJO_TACHADO } else { G_OJO }, color_ojo, ojo);
 
     let rojo = e.rojo.valor(t);
     let centro = f.y + f.h / 2.0;
@@ -923,31 +979,64 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
         tz.texto(aviso, bento::T_ETIQUETA, 400.0, c, der, centro, 1.0);
         der -= aviso.chars().count() as f32 * bento::T_ETIQUETA * 0.6 + 8.0;
     }
-    let caben = (((der - inicio - 8.0 - CURSOR_ANCHO) / PASO_PUNTO)
-        .floor()
-        .max(0.0)) as usize;
-    let puntos = e.n.min(caben);
-    // Lo que no cabe se va por la izquierda: quedan los últimos.
-    let primero = e.n - puntos;
-    for i in 0..puntos {
-        let base = match TINTES[(primero + i) % TINTES.len()] {
-            None => p.on_surface,
-            Some(0) => mezclar(&p.on_surface, &p.primary, 0.6),
-            Some(_) => mezclar(&p.on_surface, &p.tertiary, 0.6),
-        };
-        let mut punto = mezclar(&base, &p.error, rojo);
-        // El último en entrar crece de 0,6 a 1 mientras aparece.
-        let mut radio = PUNTO;
-        if primero + i + 1 == e.n {
-            let f = acotar(seg(t - e.t_agregado) / seg(PUNTO_MS * MS), 0.0, 1.0);
-            radio *= 0.6 + 0.4 * ease_out(f);
-            punto = con_alfa(&punto, ease_out(f));
+    // Con el ojo abierto se ven los caracteres (si el texto ya llegó al render); si no, puntos.
+    let letras: Option<Vec<char>> = e
+        .texto
+        .as_ref()
+        .filter(|_| e.ojo)
+        .map(|s| String::from_utf8_lossy(s.bytes()).chars().collect::<Vec<_>>())
+        .filter(|v| v.len() == e.n);
+    let fin_puntos = match letras {
+        Some(v) => {
+            let paso = tz.ancho_de("0", bento::T_CUERPO, 500.0);
+            let caben = (((der - inicio - 8.0 - CURSOR_ANCHO) / paso).floor().max(0.0)) as usize;
+            let visibles = v.len().min(caben);
+            // Lo que no cabe se va por la izquierda: quedan los últimos.
+            let primero = v.len() - visibles;
+            for (i, c) in v[primero..].iter().enumerate() {
+                let base = match Clase::de(*c) {
+                    Clase::Letra => p.on_surface,
+                    Clase::Numero => con_matiz(&p.primary, MATIZ_NUMERO),
+                    Clase::Simbolo => con_matiz(&p.primary, MATIZ_SIMBOLO),
+                };
+                let mut color = mezclar(&base, &p.error, rojo);
+                if primero + i + 1 == v.len() {
+                    let f = acotar(seg(t - e.t_agregado) / seg(PUNTO_MS * MS), 0.0, 1.0);
+                    color = con_alfa(&color, ease_out(f));
+                }
+                let x = inicio + 4.0 + i as f32 * paso;
+                tz.texto(&c.to_string(), bento::T_CUERPO, 500.0, color, x, centro, 0.0);
+            }
+            inicio + visibles as f32 * paso
         }
-        let x = inicio + 4.0 + PUNTO + i as f32 * PASO_PUNTO;
-        let c0 = Circle::new((x as f64, centro as f64), radio as f64);
-        tz.s.fill(Fill::NonZero, tz.tr(), pincel(&punto), None, &c0);
-    }
-    let fin_puntos = inicio + puntos as f32 * PASO_PUNTO;
+        None => {
+            let caben = (((der - inicio - 8.0 - CURSOR_ANCHO) / PASO_PUNTO)
+                .floor()
+                .max(0.0)) as usize;
+            let puntos = e.n.min(caben);
+            // Lo que no cabe se va por la izquierda: quedan los últimos.
+            let primero = e.n - puntos;
+            for i in 0..puntos {
+                let base = match TINTES[(primero + i) % TINTES.len()] {
+                    None => p.on_surface,
+                    Some(0) => mezclar(&p.on_surface, &p.primary, 0.6),
+                    Some(_) => mezclar(&p.on_surface, &p.tertiary, 0.6),
+                };
+                let mut punto = mezclar(&base, &p.error, rojo);
+                // El último en entrar crece de 0,6 a 1 mientras aparece.
+                let mut radio = PUNTO;
+                if primero + i + 1 == e.n {
+                    let f = acotar(seg(t - e.t_agregado) / seg(PUNTO_MS * MS), 0.0, 1.0);
+                    radio *= 0.6 + 0.4 * ease_out(f);
+                    punto = con_alfa(&punto, ease_out(f));
+                }
+                let x = inicio + 4.0 + PUNTO + i as f32 * PASO_PUNTO;
+                let c0 = Circle::new((x as f64, centro as f64), radio as f64);
+                tz.s.fill(Fill::NonZero, tz.tr(), pincel(&punto), None, &c0);
+            }
+            inicio + puntos as f32 * PASO_PUNTO
+        }
+    };
     if e.n == 0 && rojo <= 0.01 {
         let verificando = e.modo == Modo::Verificando;
         tz.texto(
@@ -1163,6 +1252,15 @@ mod tests {
             .1;
         let (x, y) = en(bento::otra(cuenta, 1));
         assert_eq!(toque((1200.0, 675.0), Some(2), &foto, (x * k, y * k)), Some(Toque::Cuenta(1)));
+    }
+
+    #[test]
+    fn los_numeros_y_los_simbolos_se_distinguen_del_acento_del_tema() {
+        let acento = [1.0, 0.69, 0.78, 1.0]; // un rosado como el del tema de hoy
+        let (n, s) = (con_matiz(&acento, MATIZ_NUMERO), con_matiz(&acento, MATIZ_SIMBOLO));
+        assert!(n[2] > n[0], "el número es azulado: {n:?}");
+        assert!(s[0] > s[2] && s[0] > s[1], "el símbolo es rojizo: {s:?}");
+        assert!(n[3] == 1.0 && s[3] == 1.0);
     }
 
     #[test]

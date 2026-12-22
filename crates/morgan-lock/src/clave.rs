@@ -5,6 +5,26 @@
 use std::ptr;
 use std::sync::atomic::{Ordering, compiler_fence};
 
+/// Lo que es un carácter de la clave, para el color con que se muestra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clase {
+    Letra,
+    Numero,
+    Simbolo,
+}
+
+impl Clase {
+    pub fn de(c: char) -> Self {
+        if c.is_alphabetic() {
+            Clase::Letra
+        } else if c.is_numeric() {
+            Clase::Numero
+        } else {
+            Clase::Simbolo
+        }
+    }
+}
+
 /// Bytes que se pisan con ceros al soltarse: la contraseña, en camino al que la verifica.
 pub struct Secreto(Vec<u8>);
 
@@ -109,6 +129,12 @@ impl Clave {
         self.n = 0;
     }
 
+    /// Una copia para mostrarla mientras el ojo está abierto. Se pisa con ceros al soltarse,
+    /// como cualquier `Secreto`.
+    pub fn copia(&self) -> Secreto {
+        Secreto::new(self.texto.clone())
+    }
+
     /// Se la lleva para verificarla, sin copiarla: el `Secreto` se pisa al soltarse. El campo queda
     /// con una reserva nueva.
     pub fn tomar(&mut self) -> Secreto {
@@ -135,6 +161,23 @@ impl Drop for Clave {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn las_clases_separan_letras_numeros_y_simbolos() {
+        let clases: Vec<Clase> = "aÑ7!_ 9é".chars().map(Clase::de).collect();
+        use Clase::*;
+        assert_eq!(clases, [Letra, Letra, Numero, Simbolo, Simbolo, Simbolo, Numero, Letra]);
+    }
+
+    #[test]
+    fn la_copia_es_aparte_y_se_pisa_sola() {
+        let mut c = Clave::new();
+        c.agregar("hola");
+        let copia = c.copia();
+        assert_eq!(copia.bytes(), b"hola");
+        c.vaciar();
+        assert_eq!(copia.bytes(), b"hola", "la copia no depende del campo");
+    }
 
     #[test]
     fn cuenta_caracteres_no_bytes_y_rechaza_controles() {
