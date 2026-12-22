@@ -7,12 +7,21 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use crate::eleccion::Eleccion;
+use crate::tarjetas::Toque;
 
 /// Los fundidos de entrada y de salida, y el destello del acierto.
 pub const ENTRADA_MS: i64 = 200;
 pub const SALIDA_MS: i64 = 200;
 pub const DESTELLO_MS: i64 = 380;
 pub const FALLO_MS: i64 = 2000;
+/// El punto que entra con un salto corto, el aclarado de una fila tocable y el cambio de
+/// dígitos de la hora.
+pub const PUNTO_MS: i64 = 120;
+pub const HOVER_MS: i64 = 100;
+pub const RELOJ_MS: i64 = 200;
+/// Cuánto sigue latiendo el cursor después de la última acción; pasado eso queda fijo, para no
+/// pedir cuadros con la pantalla quieta.
+pub const CURSOR_ACTIVO_MS: i64 = 10_000;
 
 pub const MS: i64 = 1000;
 
@@ -124,6 +133,12 @@ pub enum Cambio {
     /// Tocar la sesión: pasa a la `i`.
     Sesion {
         i: usize,
+        t: i64,
+    },
+    /// Lo que el puntero tiene encima (para aclarar la fila).
+    Hover {
+        que: Option<Toque>,
+        t: i64,
     },
     /// Tocar la fila `fila` de las otras cuentas: intercambia.
     Canje {
@@ -212,6 +227,16 @@ pub struct Estado {
     pub t_fallo: i64,
     pub t_acierto: i64,
     pub n: usize,
+    /// Cuándo entró el último carácter, y la última vez que pasó algo (para el cursor).
+    pub t_agregado: i64,
+    pub t_actividad: i64,
+    /// Lo que tiene el puntero encima, lo que tuvo antes y desde cuándo.
+    pub hover: Option<Toque>,
+    hover_previo: Option<Toque>,
+    t_hover: i64,
+    /// La hora de antes y cuándo cambió, para el fundido de los dígitos.
+    pub hora_previa: (String, String),
+    pub t_reloj: i64,
     pub mayus: bool,
     /// 1 mientras dura el fallo: tiñe de `error` el rótulo del paso de la clave.
     pub rojo: Tramo<f32>,
@@ -246,6 +271,13 @@ impl Estado {
             t_fallo: i64::MIN / 2,
             t_acierto: i64::MIN / 2,
             n: 0,
+            t_agregado: i64::MIN / 2,
+            t_actividad: 0,
+            hover: None,
+            hover_previo: None,
+            t_hover: i64::MIN / 2,
+            hora_previa: (String::new(), String::new()),
+            t_reloj: i64::MIN / 2,
             mayus: false,
             rojo: Tramo {
                 de: 0.0,
@@ -336,12 +368,20 @@ impl Estado {
         match c {
             Cambio::Agregar { n, t } => {
                 self.n = n;
+                self.t_agregado = t;
+                self.t_actividad = t;
                 if matches!(self.modo, Modo::Fallo(_)) {
                     self.cambiar(Modo::Normal, t);
                 }
             }
-            Cambio::Quitar { n, .. } => self.n = n,
-            Cambio::Vaciar { .. } => self.n = 0,
+            Cambio::Quitar { n, t, .. } => {
+                self.n = n;
+                self.t_actividad = t;
+            }
+            Cambio::Vaciar { t } => {
+                self.n = 0;
+                self.t_actividad = t;
+            }
             Cambio::Normal { t } => self.cambiar(Modo::Normal, t),
             Cambio::Verificando { t } => self.cambiar(Modo::Verificando, t),
             Cambio::Fallo { n, t } => {
@@ -358,6 +398,10 @@ impl Estado {
                 minutos,
                 fecha,
             } => {
+                if !self.hora.is_empty() && (self.hora != hora || self.minutos != minutos) {
+                    self.hora_previa = (self.hora.clone(), self.minutos.clone());
+                    self.t_reloj = ahora();
+                }
                 (self.hora, self.minutos, self.fecha) = (hora, minutos, fecha);
                 self.version_textos += 1;
             }
@@ -378,12 +422,21 @@ impl Estado {
             } => {
                 self.eleccion = Some(Eleccion::new(usuarios, sesiones, u, s));
             }
-            Cambio::Sesion { i } => {
+            Cambio::Sesion { i, t } => {
+                self.t_actividad = t;
                 if let Some(e) = &mut self.eleccion {
-                    e.s = i.min(e.sesiones.len().saturating_sub(1));
+                    e.elegir_sesion(i, t);
+                }
+            }
+            Cambio::Hover { que, t } => {
+                if que != self.hover {
+                    self.hover_previo = self.hover;
+                    self.hover = que;
+                    self.t_hover = t;
                 }
             }
             Cambio::Canje { fila, t } => {
+                self.t_actividad = t;
                 if let Some(e) = &mut self.eleccion {
                     e.intercambiar(fila, t);
                 }
@@ -414,9 +467,31 @@ impl Estado {
         self.papel.unwrap_or(self.paleta)
     }
 
+    /// Cuánto está aclarada la fila `que`, de 0 a 1.
+    pub fn hover_valor(&self, que: Toque, t: i64) -> f32 {
+        let f = acotar(seg(t - self.t_hover) / seg(HOVER_MS * MS), 0.0, 1.0);
+        if self.hover == Some(que) {
+            f
+        } else if self.hover_previo == Some(que) {
+            1.0 - f
+        } else {
+            0.0
+        }
+    }
+
+    /// Cuánto se ve el cursor: late (un ciclo de 1,1 s) mientras pasa algo y se queda fijo
+    /// después de `CURSOR_ACTIVO_MS`, con un fundido para que no salte.
+    pub fn cursor_alfa(&self, t: i64) -> f32 {
+        let quieto = seg(t - self.t_actividad) * 1000.0 / CURSOR_ACTIVO_MS as f32;
+        let fijo = acotar((quieto - 0.9) / 0.1, 0.0, 1.0);
+        let latido = 0.5 + 0.5 * (seg(t) * std::f32::consts::TAU / 1.1).cos();
+        latido + (1.0 - latido) * fijo
+    }
+
     fn cambiar(&mut self, m: Modo, t: i64) {
         self.modo = m;
         self.t_modo = t;
+        self.t_actividad = t;
         let rojo = if matches!(m, Modo::Fallo(_)) {
             1.0
         } else {
@@ -445,6 +520,10 @@ impl Estado {
             || t - self.t_fallo < FALLO_MS * MS
             || self.presencias.iter().any(|(_, p)| p.moviendo(t))
             || self.eleccion.as_ref().is_some_and(|e| e.animando(t))
+            || t - self.t_agregado < (PUNTO_MS + 50) * MS
+            || t - self.t_hover < (HOVER_MS + 50) * MS
+            || t - self.t_reloj < (RELOJ_MS + 50) * MS
+            || t - self.t_actividad < CURSOR_ACTIVO_MS * MS
     }
 }
 
@@ -471,10 +550,11 @@ mod tests {
             "sin primer cuadro, la entrada está pendiente"
         );
         e.t_entrada = Some(0);
-        let t = 10_000 * MS;
+        let t = 30_000 * MS;
         assert!(!e.animando(t));
         e.aplicar(Cambio::Agregar { n: 1, t });
-        assert!(!e.animando(t + 5_000 * MS), "tipear no pide cuadros por sí solo");
+        assert!(e.animando(t + 1_000 * MS), "el cursor late mientras pasa algo");
+        assert!(!e.animando(t + (CURSOR_ACTIVO_MS + 1_000) * MS), "y después queda fijo");
     }
 
     #[test]
@@ -524,7 +604,7 @@ mod tests {
         assert!(uno < 1.0 && dos > 0.0, "a mitad: las dos a medias");
         assert_eq!(a(&e, SALIDA_MS.max(ENTRADA_MS)), (0.0, 1.0));
         e.t_entrada = Some(0);
-        assert!(!e.animando(t + 1_000 * MS));
+        assert!(!e.animando(t + (CURSOR_ACTIVO_MS + 1_000) * MS));
     }
 
     #[test]
@@ -569,6 +649,33 @@ mod tests {
         e.salida_quitada(2, 0);
         assert_eq!(e.duena(), None);
         assert_eq!(e.presencia(99, 0), 1.0, "una desconocida muestra todo");
+    }
+
+    #[test]
+    fn el_cursor_late_y_despues_queda_fijo() {
+        let mut e = estado();
+        e.aplicar(Cambio::Vaciar { t: 0 });
+        let t = 3_000 * MS;
+        let a = e.cursor_alfa(t);
+        assert!((0.0..=1.0).contains(&a));
+        assert!(e.animando(t), "late mientras pasa algo");
+        let tarde = (CURSOR_ACTIVO_MS + 1_000) * MS;
+        assert_eq!(e.cursor_alfa(tarde), 1.0);
+        e.t_entrada = Some(0);
+        assert!(!e.animando(tarde), "quieto no pide cuadros");
+    }
+
+    #[test]
+    fn el_aclarado_de_una_fila_sube_y_baja() {
+        let mut e = estado();
+        let t = 1_000 * MS;
+        assert_eq!(e.hover_valor(Toque::Sesion, t), 0.0);
+        e.aplicar(Cambio::Hover { que: Some(Toque::Sesion), t });
+        assert_eq!(e.hover_valor(Toque::Sesion, t), 0.0);
+        assert!((e.hover_valor(Toque::Sesion, t + HOVER_MS * MS) - 1.0).abs() < 1e-6);
+        e.aplicar(Cambio::Hover { que: None, t: t + 500 * MS });
+        assert!((e.hover_valor(Toque::Sesion, t + 500 * MS) - 1.0).abs() < 1e-6);
+        assert_eq!(e.hover_valor(Toque::Sesion, t + (500 + HOVER_MS) * MS), 0.0);
     }
 
     #[test]

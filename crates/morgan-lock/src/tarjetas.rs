@@ -14,7 +14,10 @@ use vello::peniko::{BlendMode, Fill, Gradient};
 
 use crate::bento::{self, Caja, Pieza};
 use crate::dibujo;
-use crate::escena::{Color, Estado, Modo, Paleta, con_alfa, mezclar, seg};
+use crate::escena::{
+    BLANCO, Color, DESTELLO_MS, Estado, MS, Modo, PUNTO_MS, Paleta, RELOJ_MS, acotar, con_alfa, mezclar, seg,
+};
+use morgan_motor::curva::ease_out;
 use crate::perfil;
 use crate::texto::{self, Textos};
 use morgan_ipc::foto::Foto;
@@ -45,8 +48,9 @@ const PASO_PUNTO: f32 = 18.0;
 /// El cursor de la clave.
 const CURSOR_ANCHO: f32 = 3.0;
 const CURSOR_ALTO: f32 = 24.0;
-/// Un ciclo del cursor, en segundos.
-const CURSOR_CICLO: f32 = 1.1;
+/// Lo que sube la cuenta al acertar y lo que dura un ciclo de respiración al verificar (s).
+const ACIERTO_SUBE: f32 = 8.0;
+const VERIFICA_CICLO: f32 = 1.2;
 
 /// Lo que se toca en el greeter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +114,26 @@ fn columnas(todas: bento::Columnas, f: &Foto) -> bento::Columnas {
         })
         .filter(|c| !c.is_empty())
         .collect()
+}
+
+/// La hora que cambia, en tres textos del mismo largo (los lugares que no van, con espacios):
+/// lo que no cambia, lo que sale y lo que entra.
+fn partes_reloj(vieja: &str, nueva: &str) -> (String, String, String) {
+    let (mut igual, mut antes, mut ahora) = (String::new(), String::new(), String::new());
+    let mut v = vieja.chars();
+    for n in nueva.chars() {
+        let o = v.next().unwrap_or(' ');
+        if o == n {
+            igual.push(n);
+            antes.push(' ');
+            ahora.push(' ');
+        } else {
+            igual.push(' ');
+            antes.push(o);
+            ahora.push(n);
+        }
+    }
+    (igual, antes, ahora)
 }
 
 /// Las filas de la tarjeta de estado: red, batería y teclado, las que haya.
@@ -322,7 +346,12 @@ impl Trazo<'_> {
 
     /// Una fila de 56 con un cuadrado de ícono a la izquierda.
     fn fila(&mut self, c: Caja, dx: f32) -> Caja {
-        let tinta = con_alfa(&self.p.on_surface, 0.06);
+        self.fila_h(c, dx, 0.0)
+    }
+
+    /// Lo mismo, con el aclarado de cuando el puntero está encima (`hover` de 0 a 1).
+    fn fila_h(&mut self, c: Caja, dx: f32, hover: f32) -> Caja {
+        let tinta = con_alfa(&self.p.on_surface, 0.06 + 0.05 * hover);
         self.rect(c, dx, bento::RADIO_FILA, tinta);
         Caja {
             x: c.x + dx + 8.0,
@@ -356,7 +385,6 @@ struct Cuenta {
     alfa: f32,
     /// Las de abajo, en su orden, con cuánto se ve cada una.
     otras: Vec<(String, f32)>,
-    sesion: Option<String>,
 }
 
 fn cuenta(e: &Estado, t: i64) -> Cuenta {
@@ -374,7 +402,6 @@ fn cuenta(e: &Estado, t: i64) -> Cuenta {
                         (nombre(u), a)
                     })
                     .collect(),
-                sesion: el.sesiones.get(el.s).cloned(),
             }
         }
         None => Cuenta {
@@ -382,7 +409,6 @@ fn cuenta(e: &Estado, t: i64) -> Cuenta {
             dy: 0.0,
             alfa: 1.0,
             otras: Vec::new(),
-            sesion: None,
         },
     }
 }
@@ -437,6 +463,24 @@ pub fn pintar(
 
 fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja: Caja, t: i64) {
     let p = *tz.p;
+    let es_cuenta = matches!(pieza, Pieza::Cuenta { .. });
+    // Al acertar, la cuenta sube un poco y el anillo y su brillo destellan (`acierto`: 0 a 1).
+    let acierto = if es_cuenta && e.modo == Modo::Saliendo {
+        acotar(seg(t - e.t_acierto) / seg(DESTELLO_MS * MS), 0.0, 1.0)
+    } else {
+        0.0
+    };
+    let caja = Caja {
+        y: caja.y - ACIERTO_SUBE * ease_out(acierto),
+        ..caja
+    };
+    // Mientras verifica, el anillo respira: los dos colores se cruzan y el brillo late.
+    let verificando = es_cuenta && e.modo == Modo::Verificando;
+    let respira = if verificando {
+        0.5 + 0.5 * (seg(t - e.t_modo) * std::f32::consts::TAU / VERIFICA_CICLO).sin()
+    } else {
+        0.0
+    };
     // La cuenta sacude con el fallo.
     let dx = match pieza {
         Pieza::Cuenta { .. } => {
@@ -445,7 +489,7 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
         _ => 0.0,
     };
     let fondo = con_alfa(&p.surface_container, 0.86);
-    if matches!(pieza, Pieza::Cuenta { .. }) {
+    if es_cuenta {
         let r = Rect::new(
             (caja.x + dx) as f64,
             caja.y as f64,
@@ -462,9 +506,27 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
             0.0,
             32.0,
         );
+        // El brillo de color: entra en 150 ms al verificar y sube y baja una vez al acertar.
+        let brillo = if verificando {
+            acotar(seg(t - e.t_modo) / 0.15, 0.0, 1.0) * (0.16 + 0.14 * respira)
+        } else {
+            0.5 * (acierto * std::f32::consts::PI).sin()
+        };
+        if brillo > 0.005 {
+            morgan_motor::forma::sombra(
+                tz.s,
+                tz.tr(),
+                r,
+                bento::RADIO_TARJETA as f64,
+                con_alfa(&p.primary, brillo),
+                (0.0, 0.0),
+                2.0,
+                36.0,
+            );
+        }
     }
     tz.rect(caja, dx, bento::RADIO_TARJETA, fondo);
-    if matches!(pieza, Pieza::Cuenta { .. }) {
+    if es_cuenta {
         let fuera = RoundedRect::new(
             0.0,
             0.0,
@@ -473,14 +535,16 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
             bento::RADIO_TARJETA as f64,
         );
         let tr = tz.tr() * Affine::translate(((caja.x + dx) as f64, caja.y as f64));
+        let flash = 0.5 * (acierto * std::f32::consts::PI).sin();
+        let base = [
+            mezclar(&mezclar(&p.primary, &p.tertiary, respira), &BLANCO, flash),
+            mezclar(&mezclar(&p.tertiary, &p.primary, respira), &BLANCO, flash),
+        ];
         let par = if e.modo == Modo::Normal || e.rojo.valor(t) <= 0.01 {
-            [p.primary, p.tertiary]
+            base
         } else {
             let r = e.rojo.valor(t);
-            [
-                mezclar(&p.primary, &p.error, r),
-                mezclar(&p.tertiary, &p.error, r),
-            ]
+            [mezclar(&base[0], &p.error, r), mezclar(&base[1], &p.error, r)]
         };
         dibujo::anillo_bicolor(tz.s, tr, &par, &fuera);
     }
@@ -488,9 +552,21 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
     let izq = caja.x + bento::RELLENO;
     match pieza {
         Pieza::Reloj => {
-            let hora = format!("{}:{}", e.hora, e.minutos);
             let y = caja.y + bento::RELLENO + bento::linea(bento::T_RELOJ) / 2.0;
-            tz.texto(&hora, bento::T_RELOJ, NEGRITA, p.on_surface, izq, y, 0.0);
+            let nueva = format!("{}:{}", e.hora, e.minutos);
+            let f = acotar(seg(t - e.t_reloj) / seg(RELOJ_MS * MS), 0.0, 1.0);
+            if f >= 1.0 {
+                tz.texto(&nueva, bento::T_RELOJ, NEGRITA, p.on_surface, izq, y, 0.0);
+            } else {
+                // Solo cambian los dígitos que cambian: los demás quedan firmes (la fuente es
+                // monoespaciada, así que los espacios mantienen cada lugar).
+                let vieja = format!("{}:{}", e.hora_previa.0, e.hora_previa.1);
+                let (igual, antes, ahora) = partes_reloj(&vieja, &nueva);
+                let k = ease_out(f);
+                tz.texto(&igual, bento::T_RELOJ, NEGRITA, p.on_surface, izq, y, 0.0);
+                tz.texto(&antes, bento::T_RELOJ, NEGRITA, con_alfa(&p.on_surface, 1.0 - k), izq, y, 0.0);
+                tz.texto(&ahora, bento::T_RELOJ, NEGRITA, con_alfa(&p.on_surface, k), izq, y, 0.0);
+            }
             let y = caja.y
                 + bento::RELLENO
                 + bento::linea(bento::T_RELOJ)
@@ -503,16 +579,23 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
         Pieza::Sesion => {
             tz.etiqueta(caja, tr!("Sesión"));
             let f = fila_en(caja, bajo_etiqueta(caja), 0);
-            let ico = tz.fila(f, 0.0);
+            let ico = tz.fila_h(f, 0.0, e.hover_valor(Toque::Sesion, t));
             tz.degrade(ico, 0.0, bento::RADIO_FILA);
             tz.icono(G_PANTALLA, p.surface, ico);
-            let nombre = c.sesion.as_deref().unwrap_or("");
+            // Al cambiar de sesión el nombre sale hacia un lado y el nuevo entra del otro.
+            let (nombre, sdx, alfa) = match &e.eleccion {
+                Some(el) => {
+                    let (i, dx, a) = el.sesion_vista(t);
+                    (el.sesiones.get(i).cloned().unwrap_or_default(), dx, a)
+                }
+                None => (String::new(), 0.0, 1.0),
+            };
             tz.texto(
-                nombre,
+                &nombre,
                 bento::T_CUERPO,
                 400.0,
-                p.on_surface,
-                f.x + 8.0 + bento::ICONO_CAJA + 12.0,
+                con_alfa(&p.on_surface, alfa),
+                f.x + 8.0 + bento::ICONO_CAJA + 12.0 + sdx,
                 f.y + f.h / 2.0,
                 0.0,
             );
@@ -803,15 +886,23 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
             Some(0) => mezclar(&p.on_surface, &p.primary, 0.6),
             Some(_) => mezclar(&p.on_surface, &p.tertiary, 0.6),
         };
-        let punto = mezclar(&base, &p.error, rojo);
+        let mut punto = mezclar(&base, &p.error, rojo);
+        // El último en entrar crece de 0,6 a 1 mientras aparece.
+        let mut radio = PUNTO;
+        if primero + i + 1 == e.n {
+            let f = acotar(seg(t - e.t_agregado) / seg(PUNTO_MS * MS), 0.0, 1.0);
+            radio *= 0.6 + 0.4 * ease_out(f);
+            punto = con_alfa(&punto, ease_out(f));
+        }
         let x = inicio + 4.0 + PUNTO + i as f32 * PASO_PUNTO;
-        let c0 = Circle::new((x as f64, centro as f64), PUNTO as f64);
+        let c0 = Circle::new((x as f64, centro as f64), radio as f64);
         tz.s.fill(Fill::NonZero, tz.tr(), pincel(&punto), None, &c0);
     }
     let fin_puntos = inicio + puntos as f32 * PASO_PUNTO;
     if e.n == 0 && rojo <= 0.01 {
+        let verificando = e.modo == Modo::Verificando;
         tz.texto(
-            tr!("clave"),
+            if verificando { tr!("Verificando…") } else { tr!("clave") },
             bento::T_CUERPO,
             400.0,
             p.on_surface_variant,
@@ -820,21 +911,23 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
             0.0,
         );
     }
-    // El cursor late mientras se escribe y se esconde con el fallo.
-    if rojo <= 0.01 && seg(t) % CURSOR_CICLO < CURSOR_CICLO / 2.0 {
+    // El cursor respira con un fundido mientras pasa algo (`Estado::cursor_alfa`) y se esconde
+    // con el fallo y mientras se verifica.
+    let alfa_cursor = e.cursor_alfa(t);
+    if rojo <= 0.01 && e.modo == Modo::Normal && alfa_cursor > 0.01 {
         let cur = Caja {
             x: fin_puntos + 4.0,
             y: centro - CURSOR_ALTO / 2.0,
             w: CURSOR_ANCHO,
             h: CURSOR_ALTO,
         };
-        tz.rect(cur, 0.0, 0.0, p.primary);
+        tz.rect(cur, 0.0, 0.0, con_alfa(&p.primary, alfa_cursor));
     }
 
     // Las demás cuentas, a 8 de la caja de la clave.
     for (i, (nombre, alfa)) in c.otras.iter().enumerate() {
         let fo = bento::otra(caja, i);
-        let ic = tz.fila(fo, dx);
+        let ic = tz.fila_h(fo, dx, e.hover_valor(Toque::Cuenta(i), t));
         let color = [p.primary, p.on_surface_variant, p.tertiary][i % 3];
         tz.con_capa(fo, 0.0, *alfa, |tz| {
             tz.rect(ic, 0.0, bento::RADIO_FILA, color);
@@ -986,6 +1079,14 @@ mod tests {
             .1;
         let (x, y) = en(bento::otra(cuenta, 1));
         assert_eq!(toque((1200.0, 675.0), 2, 3, (x * k, y * k)), Some(Toque::Cuenta(1)));
+    }
+
+    #[test]
+    fn la_hora_cambia_solo_en_los_digitos_que_cambian() {
+        let (igual, antes, ahora) = partes_reloj("12:59", "13:00");
+        assert_eq!((igual.as_str(), antes.as_str(), ahora.as_str()), ("1 :  ", " 2 59", " 3 00"));
+        let (igual, antes, ahora) = partes_reloj("", "09:05");
+        assert_eq!((igual.as_str(), antes.as_str(), ahora.as_str()), ("     ", "     ", "09:05"));
     }
 
     #[test]

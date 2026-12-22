@@ -211,7 +211,7 @@ pub fn correr(a: Ajustes) -> ExitCode {
         forma: None,
         eleccion,
         filas_estado,
-        encima: false,
+        encima: None,
         puntero_en: None,
         serial_puntero: 0,
         avisos,
@@ -309,7 +309,7 @@ struct App {
     /// cae cada tarjeta, y con eso lo que se toca.
     filas_estado: u8,
     /// El puntero está sobre algo que se toca.
-    encima: bool,
+    encima: Option<tarjetas::Toque>,
     /// La superficie y el punto (lógico) del puntero.
     puntero_en: Option<(u32, f64, f64)>,
     serial_puntero: u32,
@@ -492,8 +492,9 @@ impl App {
     /// La sesión siguiente, y vuelve a la primera después de la última.
     fn siguiente_sesion(&mut self) {
         let Some(el) = &mut self.eleccion else { return };
-        if let Some(i) = el.siguiente_sesion() {
-            self.pintor.cambio(Cambio::Sesion { i });
+        let t = ahora();
+        if let Some(i) = el.siguiente_sesion(t) {
+            self.pintor.cambio(Cambio::Sesion { i, t });
             self.cuenta_elegida();
         }
     }
@@ -521,16 +522,20 @@ impl App {
     }
 
     fn refrescar_encima(&mut self) {
-        let z = !(self.ocupado || self.saliendo)
-            && self
-                .puntero_en
-                .is_some_and(|(id, x, y)| self.toque(id, x, y).is_some());
+        let z = if self.ocupado || self.saliendo {
+            None
+        } else {
+            self.puntero_en.and_then(|(id, x, y)| self.toque(id, x, y))
+        };
         if z != self.encima {
-            if let Some(f) = &self.forma {
-                let forma = if z { Shape::Pointer } else { Shape::Default };
+            if z.is_some() != self.encima.is_some()
+                && let Some(f) = &self.forma
+            {
+                let forma = if z.is_some() { Shape::Pointer } else { Shape::Default };
                 f.set_shape(self.serial_puntero, forma);
             }
             self.encima = z;
+            self.pintor.cambio(Cambio::Hover { que: z, t: ahora() });
         }
     }
 
@@ -1029,7 +1034,9 @@ impl PointerHandler for App {
                         None => puntero.set_cursor(serial, None, 0, 0),
                     }
                     // La forma recién puesta es la de siempre: lo de encima se recalcula.
-                    self.encima = false;
+                    if self.encima.take().is_some() {
+                        self.pintor.cambio(Cambio::Hover { que: None, t: ahora() });
+                    }
                     self.serial_puntero = serial;
                     // El contenido sigue al puntero (`escena::Presencia`).
                     if let Some(id) = id {
