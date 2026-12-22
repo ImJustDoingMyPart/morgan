@@ -569,6 +569,7 @@ impl App {
                 Some(tarjetas::Toque::Sesion) => self.siguiente_sesion(),
                 Some(tarjetas::Toque::Energia(a)) => self.energia(a),
                 Some(tarjetas::Toque::Ojo) => self.alternar_ojo(),
+                Some(tarjetas::Toque::Reproduccion) => self.play_pausa(),
                 None => {}
             }
         }
@@ -595,6 +596,17 @@ impl App {
         if let Err(e) = std::process::Command::new("systemctl").arg(a.orden()).spawn() {
             eprintln!("morgan-lock: systemctl {}: {e}", a.orden());
         }
+    }
+
+    /// Pausa o reanuda el reproductor y cambia el ícono sin esperar al reproductor.
+    fn play_pausa(&mut self) {
+        let Some(r) = self.foto.reproduccion.as_mut() else {
+            return;
+        };
+        r.reproduciendo = !r.reproduciendo;
+        let foto = Box::new(self.foto.clone());
+        self.pintor.cambio(Cambio::Foto(foto));
+        std::thread::spawn(crate::sistema::play_pausa);
     }
 
     fn alternar_ojo(&mut self) {

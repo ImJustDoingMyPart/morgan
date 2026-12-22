@@ -65,6 +65,8 @@ pub enum Toque {
     Energia(Accion),
     /// El ojo de la caja de la clave: muestra u oculta lo escrito.
     Ojo,
+    /// La fila del reproductor (solo en el bloqueo): play o pausa.
+    Reproduccion,
 }
 
 /// Lo que hacen las filas de energía.
@@ -124,6 +126,9 @@ pub fn toque(
             }
             Pieza::Sesion if dentro(fila_en(caja, bajo_etiqueta(caja), 0)) => {
                 return Some(Toque::Sesion);
+            }
+            Pieza::Reproduccion if dentro(fila_en(caja, bajo_etiqueta(caja), 0)) => {
+                return Some(Toque::Reproduccion);
             }
             Pieza::Energia => {
                 if let Some(a) = (0..3u8)
@@ -738,7 +743,7 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
         }
         Pieza::Clima => clima(tz, e, caja),
         Pieza::Estado { .. } => estado(tz, e, caja),
-        Pieza::Reproduccion => reproduccion(tz, e, caja),
+        Pieza::Reproduccion => reproduccion(tz, e, caja, t),
         Pieza::Avisos { .. } => avisos(tz, e, caja),
     }
 }
@@ -805,14 +810,14 @@ fn estado(tz: &mut Trazo, e: &Estado, caja: Caja) {
     }
 }
 
-fn reproduccion(tz: &mut Trazo, e: &Estado, caja: Caja) {
+fn reproduccion(tz: &mut Trazo, e: &Estado, caja: Caja, t: i64) {
     let Some(r) = &e.foto.reproduccion else {
         return;
     };
     let p = *tz.p;
     tz.etiqueta(caja, tr!("Reproducción"));
     let f = fila_en(caja, bajo_etiqueta(caja), 0);
-    let ico = tz.fila(f, 0.0);
+    let ico = tz.fila_h(f, 0.0, e.hover_valor(Toque::Reproduccion, t));
     tz.icono(
         if r.reproduciendo { G_PLAY } else { G_PAUSA },
         p.on_surface_variant,
@@ -1217,6 +1222,28 @@ mod tests {
             }
         }
         assert!(!Accion::Suspender.confirma() && Accion::Apagar.confirma());
+    }
+
+    #[test]
+    fn la_fila_del_reproductor_se_toca_solo_si_hay_reproductor() {
+        let (ancho, alto) = (1600.0, 900.0);
+        let mut foto = foto_con_estado();
+        foto.reproduccion = Some(morgan_ipc::foto::Reproduccion {
+            titulo: "a".into(),
+            artista: "b".into(),
+            reproduciendo: true,
+        });
+        let en = |c: Caja| (c.x + c.w / 2.0, c.y + c.h / 2.0);
+        let cols = columnas(bento::bloqueo(Mes::ahora().semanas(), 3, 0), &foto);
+        let caja = bento::colocar(&cols, ancho, alto, 1.0)
+            .into_iter()
+            .find(|(p, _)| *p == Pieza::Reproduccion)
+            .unwrap()
+            .1;
+        let fila = fila_en(caja, bajo_etiqueta(caja), 0);
+        assert_eq!(toque((ancho, alto), None, &foto, en(fila)), Some(Toque::Reproduccion));
+        foto.reproduccion = None;
+        assert_ne!(toque((ancho, alto), None, &foto, en(fila)), Some(Toque::Reproduccion));
     }
 
     #[test]

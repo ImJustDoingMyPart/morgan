@@ -44,6 +44,60 @@ async fn foto() -> Foto {
     }
 }
 
+/// Play o pausa en el reproductor que muestra la tarjeta: el que está sonando, si no el
+/// pausado, si no el primero (el mismo criterio de morgan, por nombre de bus). Bloquea hasta
+/// que contesta; se llama desde un hilo aparte. Solo el bus de la sesión: en el greeter no hay.
+pub fn play_pausa() {
+    if let Err(e) = futures_lite::future::block_on(play_pausa_async()) {
+        eprintln!("morgan-lock: reproductor: {e}");
+    }
+}
+
+async fn play_pausa_async() -> zbus::Result<()> {
+    const PREFIJO: &str = "org.mpris.MediaPlayer2.";
+    let c = Connection::session().await?;
+    let bus = Proxy::new(
+        &c,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    )
+    .await?;
+    let nombres: Vec<String> = bus.call("ListNames", &()).await?;
+    let mut candidatos: Vec<(String, String)> = Vec::new();
+    for n in nombres.into_iter().filter(|n| {
+        n.starts_with(PREFIJO) && n != "org.mpris.MediaPlayer2.playerctld"
+    }) {
+        let p = Proxy::new(
+            &c,
+            n.as_str(),
+            "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player",
+        )
+        .await?;
+        let estado = p
+            .get_property::<String>("PlaybackStatus")
+            .await
+            .unwrap_or_default();
+        candidatos.push((n, estado));
+    }
+    candidatos.sort();
+    let con = |e: &str| candidatos.iter().find(|c| c.1 == e);
+    let Some((nombre, _)) = con("Playing").or_else(|| con("Paused")).or(candidatos.first())
+    else {
+        return Ok(());
+    };
+    let p = Proxy::new(
+        &c,
+        nombre.as_str(),
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+    )
+    .await?;
+    p.call_method("PlayPause", &()).await?;
+    Ok(())
+}
+
 async fn proxy<'a>(
     c: &'a Connection,
     dest: &'a str,
