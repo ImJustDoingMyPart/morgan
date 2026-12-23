@@ -2,7 +2,11 @@
 
 [English](CHANGELOG.md) · **Español**
 
-## Sin publicar
+## 0.4.0 · 2026-12-22
+
+Umbriel pasa a ser el compositor principal de morgan. Hyprland sigue funcionando, pero ya no tiene mantenimiento activo, y ni los paquetes ni `install.sh` lo exigen.
+
+La pantalla de bloqueo y la de inicio de sesión son nuevas. Unas tarjetas en tres columnas (reloj, calendario, clima, la cuenta con su campo de clave, estado, energía, reproductor y avisos) reemplazan a la caja con la onda. El puntero se ve, un botón con un ojo muestra la clave con los caracteres coloreados por clase, el reproductor se pausa y se reanuda, y reiniciar o apagar piden un segundo clic. Se retiran las ruedas del greeter y la sección `[lock]` de la config (una sección vieja se acepta y se borra al guardar).
 
 Corregido: morgan suspendía la PC aunque la pantalla de bloqueo no hubiera arrancado. Por inactividad ahora bloquea primero, y si no lo logra en 10 s deja la PC prendida y avisa. Una suspensión pedida a mano no se puede frenar: si el bloqueo no llega a tiempo, se vuelve a pedir al despertar y también se avisa.
 
@@ -38,7 +42,15 @@ Apariencia › Tema y colores empieza con una fila Modo, oscuro o claro. La gale
 
 La Opacidad pasa de Shell a Apariencia › Tema y colores, debajo de Modo, y con un tema claro dice cuánto se ve de verdad (el shell vela un tercio de lo elegido). En Umbriel mueve también la opacidad de todas las ventanas, escrita en `~/.config/umbriel/morgan-base.toml`. Ese archivo se carga antes que `user.toml`, así una regla propia para una app la sigue pisando; los juegos quedan opacos. En kitty mueve la transparencia del fondo, que deja el texto nítido: morgan la escribe en `~/.config/kitty/morgan-opacity.conf`, que se agrega al final de `kitty.conf` con `include morgan-opacity.conf`. `morgan` agrega el archivo a un cargador existente, y una regla general de `user.toml` que fije `opacity` le gana al control hasta que se la quite.
 
-Con un tema claro, el campo de la clave de la pantalla de bloqueo y del greeter es de papel, levantado del fondo por una sombra suave en vez del halo de color que lo hacía brillar; el reloj y la fecha, que flotan sobre el fondo de pantalla, van en tinta clara.
+Con un tema claro, el campo de la clave de la pantalla de bloqueo y del greeter es de papel, y lo que flota sobre el fondo de pantalla va en tinta clara.
+
+En Umbriel, una estela en degradé sigue al cursor cuando el mouse se mueve rápido. Se apaga en modo juego.
+
+Ajustes se maneja más con el teclado: las galerías se recorren en grilla, las flechas andan en los desplegables, Inicio y Fin van a los extremos, Ctrl+flechas cambian de categoría, Escape cierra la lista, Shift+Tab vuelve atrás y Re Pág/Av Pág mueven lo elegido.
+
+La plantilla de Vesktop (Discord) pinta interruptores, casillas, controles deslizantes, menciones y reacciones con el acento del tema, y oculta los botones de ventana y los de cerrar en Ajustes (se cierran con Esc).
+
+Corregido: con varias sesiones de Claude Code abiertas, la cuota guardada ya no salta entre lo que vio cada una.
 
 Las notificaciones críticas que llegan sin ícono muestran un triángulo de advertencia.
 

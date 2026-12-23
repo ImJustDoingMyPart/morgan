@@ -2,7 +2,11 @@
 
 **English** · [Español](CHANGELOG.es.md)
 
-## Unreleased
+## 0.4.0 · 2026-12-22
+
+Umbriel is now morgan's main compositor. Hyprland still works but is no longer actively maintained, and neither the packages nor `install.sh` require it any more.
+
+The lock screen and the login screen are new. Cards in three columns (clock, calendar, weather, the account with its password field, status, power, player and notifications) replace the box with the wave. The pointer is visible, an eye button shows the password with its characters colored by kind, the player can be paused and resumed, and restarting or powering off takes a second click. The greeter's wheels and the `[lock]` section of the config are gone (an old section is accepted and removed on the next save).
 
 Fixed: morgan suspended the PC even if the lock screen had not started. When idle it now locks first, and if that fails within 10 s it leaves the PC on and tells you. A suspend you ask for yourself cannot be held back: if the lock is late, it is requested again on wake-up and you are told too.
 
@@ -38,7 +42,15 @@ Appearance › Theme and colors starts with a Mode row, dark or light. The prese
 
 Opacity moves from Shell to Appearance › Theme and colors, under Mode, and on a light theme it says how much actually shows (the shell veils a third of the chosen amount). On Umbriel it also sets the opacity of every window, written to `~/.config/umbriel/morgan-base.toml`. That file loads before `user.toml`, so a rule of your own for one app still overrides it; games stay opaque. In kitty it sets the background transparency, which keeps text sharp: morgan writes it to `~/.config/kitty/morgan-opacity.conf`, added at the end of `kitty.conf` with `include morgan-opacity.conf`. `morgan` adds the file to an existing loader, and a catch-all rule in `user.toml` that sets `opacity` wins over the control until you remove it.
 
-On a light theme, the password field of the lock screen and the greeter is paper, lifted off the wallpaper by a soft shadow instead of the colored glow that made it shine; the clock and date, floating over the wallpaper, use light ink.
+On a light theme, the password field of the lock screen and the greeter is paper, and what floats over the wallpaper uses light ink.
+
+On Umbriel, a gradient trail follows the cursor when the mouse moves fast. It turns off in game mode.
+
+Settings can be driven further from the keyboard: the galleries move as a grid, arrows work in drop-downs, Home and End jump to the ends, Ctrl+arrows change category, Escape closes a list, Shift+Tab goes back and Page Up/Down move the selected item.
+
+The Vesktop (Discord) template colors switches, checkboxes, sliders, mentions and reactions with the theme's accent, and hides the window buttons and the close buttons in Settings (Esc closes them).
+
+Fixed: with several Claude Code sessions open, the saved quota no longer jumps between what each one saw.
 
 Critical notifications that come without an icon now show a warning triangle.
 
