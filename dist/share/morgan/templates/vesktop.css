@@ -1,6 +1,6 @@
 /**
  * @name morgan
- * @description Los colores del tema activo de morgan sobre el aspecto de siempre de Discord.
+ * @description Los colores del tema activo de morgan sobre el aspecto de siempre de Discord, sin los botones de ventana ni la cruz de cerrar en Ajustes.
  * @author morgan
  * @version 1.0.0
  */
@@ -10,11 +10,11 @@
  * morgan la enlaza a ~/.config/vesktop/themes/theme.css. En Vesktop: Ajustes > Temas, tildar
  * "theme.css" y que sea el único; un tema online o el QuickCSS se cargan encima.
  *
- * Solo color: las variables de Discord, por rol, con la escala de fondos del tema (el más
- * oscuro afuera, el más claro en el chat), como la oscura de siempre. Nada de fuentes,
- * radios, tamaños ni reglas sobre clases: Discord se ve como siempre, con otros colores.
- * Los nombres de las variables son los vigentes según Midnight (refact0r/midnight-discord,
- * MIT), que los sigue con cada versión de Discord; ver CREDITOS.md.
+ * Solo color sobre el aspecto nativo de Discord (sin cambiar fuentes, radios, tamaños ni
+ * estructura), con dos recortes de escritorio: oculta los botones de ventana (minimizar,
+ * maximizar y cerrar) y los botones de cerrar en Ajustes (tanto el modal nuevo como el
+ * clásico; se cierran con Esc). Los nombres de las variables siguen a Midnight
+ * (refact0r/midnight-discord, MIT); ver CREDITOS.md.
  *
  * Sin placeholders en los comentarios, que el motor no los distingue.
  */
@@ -38,35 +38,56 @@ body,
   --m-high: {{colors.surface_container_high.default.hex}};
   --m-highest: {{colors.surface_container_highest.default.hex}};
 
+  --m-primary-hover: color-mix(in srgb, var(--m-primary) 88%, var(--m-on-surface));
+  --m-primary-active: color-mix(in srgb, var(--m-primary) 76%, var(--m-on-surface));
+
   /* Fondos: servidores, canales, chat; lo que flota, un escalón más claro. */
   --app-frame-background: var(--m-lowest);
+  --app-frame-border: var(--m-outline-variant);
   --background-base-lowest: var(--m-lowest);
   --background-base-lower: var(--m-low);
   --background-base-low: var(--m-surface);
   --background-surface-high: var(--m-container);
   --background-surface-higher: var(--m-high);
   --background-surface-highest: var(--m-highest);
+  --bg-surface-raised: var(--m-container);
+  --background-secondary-alt: var(--m-low);
+  --background-accent: var(--m-high);
+  --channel-background-default: var(--m-low);
+  --chat-background: var(--m-surface);
   --chat-background-default: var(--m-surface);
   --home-background: var(--m-surface);
   --modal-background: var(--m-container);
   --modal-footer-background: var(--m-low);
   --card-background-default: var(--m-container);
-  --background-code: var(--m-low);
+  --card-primary-pressed-bg: var(--m-high);
+  --card-secondary-pressed-bg: var(--m-highest);
+  --background-code: color-mix(in srgb, var(--m-primary) 10%, var(--m-low));
+  --spoiler-hidden-background: var(--m-high);
+  --spoiler-hidden-background-hover: var(--m-highest);
+  --spoiler-revealed-background: color-mix(in srgb, var(--m-on-surface) 8%, transparent);
   --background-scrim: color-mix(in srgb, var(--m-lowest) 70%, transparent);
 
   /* Puntero y selección: un tinte del texto o del acento, como en Discord. */
   --background-mod-subtle: color-mix(in srgb, var(--m-on-surface) 6%, transparent);
+  --background-mod-muted: color-mix(in srgb, var(--m-on-surface) 8%, transparent);
   --background-mod-normal: color-mix(in srgb, var(--m-on-surface) 10%, transparent);
   --background-mod-strong: color-mix(in srgb, var(--m-on-surface) 14%, transparent);
   --interactive-background-hover: color-mix(in srgb, var(--m-on-surface) 6%, transparent);
   --interactive-background-active: color-mix(in srgb, var(--m-on-surface) 10%, transparent);
   --interactive-background-selected: color-mix(in srgb, var(--m-primary) 16%, transparent);
+  --interactive-accent-background-hover: var(--m-primary);
+  --interactive-accent-background-selected: var(--m-primary);
+  --interactive-accent-background-active: var(--m-primary-active);
   --message-background-hover: color-mix(in srgb, var(--m-on-surface) 3%, transparent);
 
+  --border-muted: color-mix(in srgb, var(--m-outline-variant) 60%, transparent);
   --border-subtle: var(--m-outline-variant);
   --border-normal: var(--m-outline-variant);
   --border-strong: var(--m-outline);
   --border-focus: var(--m-primary);
+  --chat-border: var(--m-outline-variant);
+  --card-border-default: var(--m-outline-variant);
 
   /* Texto e íconos: on_surface lo que se lee, on_surface_variant lo secundario, outline lo
    * apagado; el acento en enlaces y marca. */
@@ -76,30 +97,50 @@ body,
   --text-muted: var(--m-outline);
   --text-link: var(--m-primary);
   --text-brand: var(--m-primary);
+  --text-feedback-info: var(--m-primary);
   --text-feedback-critical: var(--m-error);
   --channels-default: var(--m-on-surface-variant);
+  --channel-icon: var(--m-outline);
+  --chat-text-muted: var(--m-outline);
+  --textbox-markdown-syntax: var(--m-outline);
   --interactive-text-default: var(--m-on-surface-variant);
   --interactive-text-hover: var(--m-on-surface);
   --interactive-text-active: var(--m-on-surface);
+  --interactive-muted: color-mix(in srgb, var(--m-on-surface) 35%, transparent);
+  --interactive-icon-default: var(--m-on-surface-variant);
+  --interactive-icon-hover: var(--m-on-surface);
+  --interactive-icon-active: var(--m-on-surface);
   --icon-default: var(--m-on-surface-variant);
   --icon-subtle: var(--m-outline);
   --icon-strong: var(--m-on-surface);
   --icon-muted: var(--m-outline);
   --icon-link: var(--m-primary);
+  --icon-brand: var(--m-primary);
+  --icon-feedback-info: var(--m-primary);
   --icon-feedback-critical: var(--m-error);
 
   --channeltextarea-background: var(--m-container);
+  --channel-text-area-placeholder: var(--m-outline);
   --input-background-default: var(--m-low);
   --input-border-default: var(--m-outline-variant);
+  --input-border-hover: var(--m-outline);
+  --input-border-active: var(--m-primary);
   --input-text-default: var(--m-on-surface);
   --input-placeholder-text-default: var(--m-outline);
 
-  /* Botones: el de acción, el acento; los neutros, un fondo más. */
+  /* Botones y controles: el de acción y lo encendido en primary con texto/ícono en on_primary. */
   --control-brand-foreground: var(--m-primary);
+  --control-brand-foreground-new: var(--m-primary);
   --background-brand: var(--m-primary);
+  --badge-primary-background: var(--m-primary);
+  --badge-primary-text: var(--m-on-primary);
+  --tabs-indicator-default: var(--m-primary);
   --control-primary-background-default: var(--m-primary);
-  --control-primary-background-hover: color-mix(in srgb, var(--m-primary) 88%, var(--m-on-surface));
-  --control-primary-background-active: color-mix(in srgb, var(--m-primary) 76%, var(--m-on-surface));
+  --control-primary-background-hover: var(--m-primary-hover);
+  --control-primary-background-active: var(--m-primary-active);
+  --control-primary-border-default: transparent;
+  --control-primary-border-hover: transparent;
+  --control-primary-border-active: transparent;
   --control-primary-text-default: var(--m-on-primary);
   --control-primary-text-hover: var(--m-on-primary);
   --control-primary-text-active: var(--m-on-primary);
@@ -112,12 +153,72 @@ body,
   --control-secondary-text-default: var(--m-on-surface);
   --control-secondary-text-hover: var(--m-on-surface);
   --control-secondary-text-active: var(--m-on-surface);
+  --button-outline-brand-background-hover: var(--m-primary);
+  --button-outline-brand-border-active: var(--m-primary-active);
 
-  /* Menciones: el acento en vez del amarillo. */
+  --switch-background-selected-default: var(--m-primary);
+  --switch-background-selected-hover: var(--m-primary-hover);
+  --switch-background-active: var(--m-primary-active);
+  --switch-thumb-background-selected-default: var(--m-on-primary);
+  --switch-thumb-icon-active: var(--m-primary);
+  --checkbox-background-selected-default: var(--m-primary);
+  --checkbox-background-selected-hover: var(--m-primary-hover);
+  --checkbox-background-active: var(--m-primary-active);
+  --checkbox-icon-active: var(--m-on-primary);
+  --radio-background-selected-default: var(--m-primary);
+  --radio-background-selected-hover: var(--m-primary-hover);
+  --radio-background-active: var(--m-primary-active);
+  --radio-foreground-active: var(--m-primary);
+  --radio-thumb-background-active: var(--m-on-primary);
+  --slider-indicator-background: var(--m-primary);
+  --slider-track-background: var(--m-high);
+  --progressbar-indicator-background: var(--m-primary);
+  --progressbar-track-background: var(--m-high);
+  --togglebutton-background-selected: color-mix(in srgb, var(--m-primary) 16%, transparent);
+  --togglebutton-background-selected-hover: color-mix(in srgb, var(--m-primary) 24%, transparent);
+  --togglebutton-border-selected: var(--m-primary);
+  --togglebutton-border-active: var(--m-primary);
+
+  /* Menciones, resaltados y reacciones propias: el acento en vez del amarillo/blurple. */
   --mention-foreground: var(--m-primary);
-  --mention-background: color-mix(in srgb, var(--m-primary) 12%, transparent);
+  --mention-background: color-mix(in srgb, var(--m-primary) 14%, transparent);
+  --message-mentioned-background-default: color-mix(in srgb, var(--m-primary) 10%, transparent);
+  --message-mentioned-background-hover: color-mix(in srgb, var(--m-primary) 14%, transparent);
+  --message-highlight-background-default: color-mix(in srgb, var(--m-tertiary) 12%, transparent);
+  --message-highlight-background-hover: color-mix(in srgb, var(--m-tertiary) 16%, transparent);
+  --reaction-background-reacted-default: color-mix(in srgb, var(--m-primary) 16%, transparent);
+  --reaction-background-reacted-hover: color-mix(in srgb, var(--m-primary) 24%, transparent);
+  --reaction-border-reacted-default: var(--m-primary);
+  --reaction-text-reacted-default: var(--m-primary);
+  --polls-voted-fill: color-mix(in srgb, var(--m-primary) 20%, transparent);
 
   --scrollbar-thin-thumb: var(--m-outline-variant);
   --scrollbar-auto-thumb: var(--m-outline-variant);
+  --scrollbar-auto-scrollbar-color-thumb: var(--m-outline-variant);
+  --scrollbar-auto-scrollbar-color-track: transparent;
   --scrollbar-auto-track: transparent;
+  --scrollbar-thin-track: transparent;
+}
+
+/* Sin botones de ventana (minimizar, maximizar, cerrar): la ventana la maneja el compositor.
+ * Discord en `.platform-win`/`.platform-linux` (Vesktop en Linux se declara `platform-win`
+ * cuando `nativeTitleBar` está apagado) pone `padding-inline-end: 0` en la barra porque
+ * cuenta con el ancho de `winButtons_`. Como Vencord se fija en el tamaño del contenedor
+ * (`--custom-title-bar-trailing-width`), el margen de 12 px se le devuelve a
+ * `[data-window-chrome="true"]` igual que hace `nativeTitleBar.css` de Vencord. */
+[class*="winButtons_"] {
+  display: none !important;
+}
+
+[data-window-chrome="true"] {
+  margin-inline-end: 12px !important;
+}
+
+/* Sin botones de cerrar en Ajustes (se cierran con Esc):
+ * - cabecera del modal nuevo de Ajustes de usuario (contentHeader_ > button)
+ * - vista clásica de Ajustes de servidor/canal (toolsContainer_: el círculo con ESC) */
+[data-mana-component="layer-modal"] [class*="contentHeader_"] > [data-mana-component="button"],
+[data-mana-component="layer-modal"] [class*="contentHeader_"] > button,
+[class*="toolsContainer_"] {
+  display: none !important;
 }
