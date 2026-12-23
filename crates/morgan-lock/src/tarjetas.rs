@@ -673,8 +673,8 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
                 + bento::RELLENO
                 + bento::linea(bento::T_RELOJ)
                 + 8.0
-                + bento::linea(bento::T_TITULO) / 2.0;
-            tz.texto(&e.fecha, bento::T_TITULO, 400.0, p.on_surface, izq, y, 0.0);
+                + bento::linea(bento::T_CUERPO) / 2.0;
+            tz.texto(&e.fecha, bento::T_CUERPO, 400.0, p.on_surface, izq, y, 0.0);
         }
         Pieza::Calendario { .. } => calendario(tz, mes, caja),
         Pieza::Cuenta { .. } => cabecera_y_clave(tz, e, c, caja, dx, t),
@@ -1099,6 +1099,18 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La fecha más larga de cada idioma entra en la tarjeta del reloj.
+    #[test]
+    fn la_fecha_mas_larga_entra_en_la_tarjeta() {
+        let mut textos = morgan_motor::texto::Textos::new();
+        for fecha in ["miércoles 30 de septiembre", "Wednesday, September 30"] {
+            let l = textos.armar_con_peso(&[(fecha, 0)], bento::T_CUERPO, 400.0, 1.0);
+            let w = texto::caja(&l).0 as f32;
+            let libre = bento::ANCHO_COL - 2.0 * bento::RELLENO;
+            assert!(w <= libre, "{fecha}: {w} en {libre}");
+        }
+    }
 
     #[test]
     fn el_dia_de_la_semana_y_los_dias_del_mes() {

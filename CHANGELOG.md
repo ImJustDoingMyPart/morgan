@@ -2,6 +2,10 @@
 
 **English** · [Español](CHANGELOG.es.md)
 
+## Unreleased
+
+Fixed: on the lock and login screens, a long date ran past the clock card. It is now one size smaller.
+
 ## 0.4.0 · 2026-12-22
 
 Umbriel is now morgan's main compositor. Hyprland still works but is no longer actively maintained, and neither the packages nor `install.sh` require it any more.

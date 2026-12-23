@@ -78,7 +78,7 @@ impl Pieza {
         let con_etiqueta = |n: u8| RELLENO + linea(T_ETIQUETA) + BAJO_ETIQUETA + filas(n) + RELLENO;
         match self {
             Pieza::Reloj => {
-                RELLENO + linea(T_RELOJ) + HORA_FECHA + linea(T_TITULO) + RELLENO
+                RELLENO + linea(T_RELOJ) + HORA_FECHA + linea(T_CUERPO) + RELLENO
             }
             Pieza::Calendario { semanas } => {
                 RELLENO
