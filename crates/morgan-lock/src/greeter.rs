@@ -827,7 +827,10 @@ mod tests {
         let enlace = base.join("enlace");
         std::os::unix::fs::symlink(&d, &enlace).unwrap();
         assert!(carpeta_privada(&enlace).is_err());
-        assert!(carpeta_privada(Path::new("/usr")).is_err(), "la de otro");
+        // Como root (el CI compila así) /usr es propia y la prueba le cambiaría el modo.
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(carpeta_privada(Path::new("/usr")).is_err(), "la de otro");
+        }
         std::fs::remove_dir_all(base).unwrap();
     }
 
