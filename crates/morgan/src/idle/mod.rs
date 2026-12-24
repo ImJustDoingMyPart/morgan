@@ -300,6 +300,19 @@ impl Idle {
         )
     }
 
+    /// Quiénes van a evitar que la PC se suspenda sola; vacío si nada lo evita o si la
+    /// suspensión por inactividad está apagada.
+    pub fn sin_suspender(&self) -> Vec<String> {
+        if self.inner.config.borrow().suspender == 0 {
+            return Vec::new();
+        }
+        self.quienes()
+    }
+
+    pub fn titulos_en_bloqueo(&self) -> bool {
+        self.inner.config.borrow().titulos_de_eventos
+    }
+
     fn avisar(&self) {
         let oyentes = self.inner.oyentes.borrow().clone();
         for f in oyentes {
@@ -1040,6 +1053,7 @@ mod tests {
             bloquear: 5,
             suspender: 0,
             fundido: false,
+            titulos_de_eventos: true,
         };
         assert_eq!(tiempos(&c, false), [(Accion::Bloquear, 300_000)]);
         let c = config::Idle { suspender: 60, ..c };

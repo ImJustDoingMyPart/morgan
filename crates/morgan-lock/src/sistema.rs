@@ -1,12 +1,18 @@
 //! Los datos de estado del greeter (red, batería, teclado), que se piden al bus del sistema por
 //! su cuenta: antes del login no hay morgan ni sesión que le deje una foto, y estos tres servicios
 //! (NetworkManager, UPower, systemd-localed) contestan a cualquier usuario. El clima, la
-//! reproducción y los avisos son de una sesión y acá no existen. Lo que no contesta (una PC sin
+//! reproducción y los avisos son de una sesión y acá no existen.
+//! Lo del reproductor de este módulo es del bloqueo, por el bus de la sesión. Lo que no contesta (una PC sin
 //! batería, un servicio caído) queda fuera de la foto y su fila no aparece.
 
-use morgan_ipc::foto::{Bateria, Foto, Red};
-use zbus::zvariant::OwnedObjectPath;
-use zbus::{Connection, Proxy};
+use std::collections::HashMap;
+use std::os::unix::ffi::OsStringExt;
+use std::path::PathBuf;
+
+use futures_lite::StreamExt;
+use morgan_ipc::foto::{Bateria, Foto, Red, Reproduccion};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::{Connection, MatchRule, MessageStream, Proxy};
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -44,61 +50,169 @@ async fn foto() -> Foto {
     }
 }
 
-/// Play o pausa en el reproductor que muestra la tarjeta: el que está sonando, si no el
-/// pausado, si no el primero (el mismo criterio de morgan, por nombre de bus). Bloquea hasta
-/// que contesta; se llama desde un hilo aparte. Solo el bus de la sesión: en el greeter no hay.
-pub fn play_pausa() {
-    if let Err(e) = futures_lite::future::block_on(play_pausa_async()) {
+const MPRIS: &str = "org.mpris.MediaPlayer2.";
+const RUTA_MPRIS: &str = "/org/mpris/MediaPlayer2";
+const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+
+/// Llama a `metodo` en el reproductor que muestra la tarjeta. Bloquea hasta que contesta; se
+/// llama desde un hilo aparte. Solo el bus de la sesión: en el greeter no hay.
+pub fn reproductor(metodo: &str) {
+    let r: zbus::Result<()> = futures_lite::future::block_on(async {
+        let c = Connection::session().await?;
+        if let Some((nombre, _)) = actual(&c).await? {
+            jugador(&c, &nombre).await?.call_method(metodo, &()).await?;
+        }
+        Ok(())
+    });
+    if let Err(e) = r {
+        eprintln!("morgan-lock: reproductor: {metodo}: {e}");
+    }
+}
+
+/// Avisa lo que suena cada vez que cambia, hasta que `avisar` devuelve `false`. No vuelve: es
+/// para un hilo propio.
+pub fn seguir_reproductor(mut avisar: impl FnMut(Option<Reproduccion>) -> bool) {
+    let r: zbus::Result<()> = futures_lite::future::block_on(async {
+        let c = Connection::session().await?;
+        // Las propiedades de cualquier reproductor y los que aparecen o se van.
+        let props = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .path(RUTA_MPRIS)?
+            .interface("org.freedesktop.DBus.Properties")?
+            .build();
+        let duenos = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .arg0ns("org.mpris.MediaPlayer2")?
+            .build();
+        let mut senales = MessageStream::for_match_rule(props, &c, Some(64))
+            .await?
+            .or(MessageStream::for_match_rule(duenos, &c, Some(64)).await?);
+        let mut previo = None;
+        loop {
+            let nuevo = actual(&c).await?.map(|(_, r)| r);
+            if previo.as_ref() != Some(&nuevo) {
+                if !avisar(nuevo.clone()) {
+                    return Ok(());
+                }
+                previo = Some(nuevo);
+            }
+            if senales.next().await.is_none() {
+                return Ok(());
+            }
+            // Un cambio de tema llega en varias señales: se lee una vez.
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            while let Some(Some(_)) = futures_lite::future::poll_once(senales.next()).await {}
+        }
+    });
+    if let Err(e) = r {
         eprintln!("morgan-lock: reproductor: {e}");
     }
 }
 
-async fn play_pausa_async() -> zbus::Result<()> {
-    const PREFIJO: &str = "org.mpris.MediaPlayer2.";
-    let c = Connection::session().await?;
+async fn jugador<'a>(c: &Connection, nombre: &'a str) -> zbus::Result<Proxy<'a>> {
+    zbus::proxy::Builder::<Proxy>::new(c)
+        .destination(nombre)?
+        .path(RUTA_MPRIS)?
+        .interface(PLAYER)?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+}
+
+/// El reproductor que se muestra, con el criterio de morgan: el que está sonando, si no el
+/// pausado, si no el primero por nombre de bus; uno sin título ni artista no cuenta.
+async fn actual(c: &Connection) -> zbus::Result<Option<(String, Reproduccion)>> {
     let bus = Proxy::new(
-        &c,
+        c,
         "org.freedesktop.DBus",
         "/org/freedesktop/DBus",
         "org.freedesktop.DBus",
     )
     .await?;
-    let nombres: Vec<String> = bus.call("ListNames", &()).await?;
-    let mut candidatos: Vec<(String, String)> = Vec::new();
-    for n in nombres
-        .into_iter()
-        .filter(|n| n.starts_with(PREFIJO) && n != "org.mpris.MediaPlayer2.playerctld")
-    {
-        let p = Proxy::new(
-            &c,
-            n.as_str(),
-            "/org/mpris/MediaPlayer2",
-            "org.mpris.MediaPlayer2.Player",
-        )
-        .await?;
-        let estado = p
-            .get_property::<String>("PlaybackStatus")
-            .await
-            .unwrap_or_default();
-        candidatos.push((n, estado));
+    let mut nombres: Vec<String> = bus.call("ListNames", &()).await?;
+    nombres.sort();
+    let mut mejor: Option<(u8, String, Reproduccion)> = None;
+    for n in nombres {
+        if !n.starts_with(MPRIS) || n == "org.mpris.MediaPlayer2.playerctld" {
+            continue;
+        }
+        let Ok(p) = jugador(c, &n).await else {
+            continue;
+        };
+        let meta: HashMap<String, OwnedValue> =
+            p.get_property("Metadata").await.unwrap_or_default(); // no-tr
+        let Some((titulo, artista)) = textos(&meta) else {
+            continue;
+        };
+        let estado: String = p.get_property("PlaybackStatus").await.unwrap_or_default();
+        let orden = match estado.as_str() {
+            "Playing" => 0, // no-tr
+            "Paused" => 1,  // no-tr
+            _ => 2,
+        };
+        if mejor.as_ref().is_some_and(|m| m.0 <= orden) {
+            continue;
+        }
+        let r = Reproduccion {
+            titulo,
+            artista,
+            reproduciendo: orden == 0,
+            puede_anterior: p.get_property("CanGoPrevious").await.unwrap_or(false),
+            puede_siguiente: p.get_property("CanGoNext").await.unwrap_or(false),
+            caratula: caratula(&meta),
+        };
+        drop(p);
+        mejor = Some((orden, n, r));
     }
-    candidatos.sort();
-    let con = |e: &str| candidatos.iter().find(|c| c.1 == e);
-    let Some((nombre, _)) = con("Playing") // no-tr
-        .or_else(|| con("Paused")) // no-tr
-        .or(candidatos.first())
-    else {
-        return Ok(());
+    Ok(mejor.map(|(_, n, r)| (n, r)))
+}
+
+fn texto<'a>(meta: &'a HashMap<String, OwnedValue>, clave: &str) -> Option<&'a str> {
+    let v = meta.get(clave)?;
+    <&str>::try_from(&**v).ok().map(str::trim).filter(|t| !t.is_empty())
+}
+
+/// Título y «artista - álbum», como el centro de control.
+fn textos(meta: &HashMap<String, OwnedValue>) -> Option<(String, String)> {
+    let primero = |k: &str| {
+        let v = Value::from(meta.get(k)?.try_clone().ok()?);
+        <Vec<String>>::try_from(v)
+            .ok()?
+            .into_iter()
+            .map(|a| a.trim().to_owned())
+            .find(|a| !a.is_empty())
     };
-    let p = Proxy::new(
-        &c,
-        nombre.as_str(),
-        "/org/mpris/MediaPlayer2",
-        "org.mpris.MediaPlayer2.Player",
-    )
-    .await?;
-    p.call_method("PlayPause", &()).await?;
-    Ok(())
+    let artista = primero("xesam:artist").or_else(|| primero("xesam:albumArtist"));
+    let Some(titulo) = texto(meta, "xesam:title") else {
+        return artista.map(|a| (a, String::new()));
+    };
+    let subtitulo = match (artista, texto(meta, "xesam:album")) {
+        (Some(a), Some(al)) => format!("{a} - {al}"), // no-tr
+        (a, al) => a.or(al.map(str::to_owned)).unwrap_or_default(),
+    };
+    Some((titulo.to_owned(), subtitulo))
+}
+
+/// Solo las locales: una dirección de internet no se baja desde el bloqueo.
+fn caratula(meta: &HashMap<String, OwnedValue>) -> Option<PathBuf> {
+    ruta_de(texto(meta, "mpris:artUrl")?)
+}
+
+/// `file:///a%20b` es `/a b`.
+fn ruta_de(url: &str) -> Option<PathBuf> {
+    let mut b = url.strip_prefix("file://")?.bytes();
+    let mut fuera = Vec::new();
+    while let Some(c) = b.next() {
+        if c != b'%' {
+            fuera.push(c);
+            continue;
+        }
+        let hex = [b.next()?, b.next()?];
+        fuera.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+    }
+    Some(PathBuf::from(std::ffi::OsString::from_vec(fuera)))
 }
 
 async fn proxy<'a>(
@@ -200,6 +314,12 @@ fn teclado_de(layout: &str, variante: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_caratula_es_local_y_sin_escapes() {
+        assert_eq!(ruta_de("file:///tmp/con%20espacio.jpg"), Some("/tmp/con espacio.jpg".into()));
+        assert_eq!(ruta_de("https://x/y.jpg"), None);
+    }
 
     #[test]
     fn la_bateria_es_la_de_la_maquina_y_cargando_es_el_estado_1() {

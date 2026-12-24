@@ -12,6 +12,7 @@ wayland-backend = { workspace = true, features = ["client_system"] }
 vello = "0.11"
 parley = "0.12"
 png = "0.18"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 zbus.workspace = true
 futures-lite.workspace = true
 async-channel.workspace = true

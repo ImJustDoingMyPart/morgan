@@ -1056,6 +1056,11 @@
 
 # menu/arbol.rs (fundido antes del idle)
 "Fundido antes" = "Fade first"
+"Hoy" = "Today"
+"Mañana" = "Tomorrow"
+"Sin reposo" = "No sleep"
+"Títulos de la agenda" = "Calendar titles"
+"el bloqueo muestra cómo se llaman los próximos eventos; sin esto, solo cuándo son" = "the lock screen shows the names of upcoming events; without this, only when they are"
 "la pantalla se oscurece 2 s antes de apagarse o bloquearse; una tecla lo cancela" = "the screen fades for 2 s before turning off or locking; a key cancels it"
 
 # luz.rs, centro/resumen.rs y menu/arbol.rs (luz nocturna en tres modos)

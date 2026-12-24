@@ -228,9 +228,20 @@ fn main() -> ExitCode {
         let idle = idle::Idle::new(&config.idle, compositor.clone());
         {
             let (clima, lista) = (config.clima.clone(), notificaciones.clone());
+            let (agenda, freno) = (agenda.clone(), idle.clone());
             idle.al_bloquear(move || {
-                let (clima, avisos) = (clima.clone(), foto::avisos(&lista.lista()));
-                async move { foto::escribir(&clima, avisos).await }
+                let clima = clima.clone();
+                let propio = foto::Propio {
+                    avisos: foto::avisos(&lista.lista()),
+                    agenda: glib::DateTime::now_local().map_or_else(
+                        |_| Vec::new(),
+                        |ahora| {
+                            foto::proximos(&agenda.eventos(), freno.titulos_en_bloqueo(), &ahora)
+                        },
+                    ),
+                    sin_suspender: freno.sin_suspender(),
+                };
+                async move { foto::escribir(&clima, propio).await }
             });
             let avisos = notificaciones.clone();
             idle.al_fallar(move |f| avisos.sin_bloqueo(f));

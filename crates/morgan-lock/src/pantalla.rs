@@ -76,6 +76,8 @@ enum Aviso {
     Desperto,
     /// Lo que contestó el sistema al greeter (red, batería, teclado).
     Foto(Box<morgan_ipc::foto::Foto>),
+    /// Lo que suena cambió con la pantalla bloqueada (`None`: ya no hay reproductor).
+    Reproduccion(Option<Box<morgan_ipc::foto::Reproduccion>>),
     /// Pasaron los segundos de espera de una acción confirmable; `u32` es el armado de entonces.
     Desarmar(u32),
 }
@@ -181,6 +183,14 @@ pub fn correr(a: Ajustes) -> ExitCode {
             sesiones: el.sesiones.clone(),
             u: el.u,
             s: el.s,
+        });
+    }
+    if eleccion.is_none() {
+        let avisos = avisos.clone();
+        std::thread::spawn(move || {
+            crate::sistema::seguir_reproductor(|r| {
+                avisos.send(Aviso::Reproduccion(r.map(Box::new))).is_ok()
+            });
         });
     }
     let foto = estado.foto.clone();
@@ -433,6 +443,11 @@ impl App {
                 self.foto = (*f).clone();
                 self.pintor.cambio(Cambio::Foto(f));
             }
+            Aviso::Reproduccion(r) => {
+                self.foto.reproduccion = r.map(|r| *r);
+                let foto = Box::new(self.foto.clone());
+                self.pintor.cambio(Cambio::Foto(foto));
+            }
             Aviso::Desarmar(n) if n == self.armado => self.desarmar(),
             Aviso::Desarmar(_) => {}
         }
@@ -588,7 +603,7 @@ impl App {
                 Some(tarjetas::Toque::Sesion) => self.siguiente_sesion(),
                 Some(tarjetas::Toque::Energia(a)) => self.energia(a),
                 Some(tarjetas::Toque::Ojo) => self.alternar_ojo(),
-                Some(tarjetas::Toque::Reproduccion) => self.play_pausa(),
+                Some(tarjetas::Toque::Repro(b)) => self.reproductor(b),
                 None => {}
             }
         }
@@ -617,15 +632,18 @@ impl App {
         }
     }
 
-    /// Pausa o reanuda el reproductor y cambia el ícono sin esperar al reproductor.
-    fn play_pausa(&mut self) {
-        let Some(r) = self.foto.reproduccion.as_mut() else {
-            return;
-        };
-        r.reproduciendo = !r.reproduciendo;
-        let foto = Box::new(self.foto.clone());
-        self.pintor.cambio(Cambio::Foto(foto));
-        std::thread::spawn(crate::sistema::play_pausa);
+    /// Le pide algo al reproductor. La pausa cambia el ícono sin esperarlo; el resto lo trae
+    /// quien sigue al reproductor (`sistema::seguir_reproductor`).
+    fn reproductor(&mut self, b: tarjetas::Boton) {
+        if b == tarjetas::Boton::Play {
+            let Some(r) = self.foto.reproduccion.as_mut() else {
+                return;
+            };
+            r.reproduciendo = !r.reproduciendo;
+            let foto = Box::new(self.foto.clone());
+            self.pintor.cambio(Cambio::Foto(foto));
+        }
+        std::thread::spawn(move || crate::sistema::reproductor(b.metodo()));
     }
 
     fn alternar_ojo(&mut self) {

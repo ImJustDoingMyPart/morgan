@@ -1,6 +1,7 @@
 //! La foto de datos del bloqueo (etapa 3 de las tarjetas): morgan la escribe en
-//! `$XDG_RUNTIME_DIR` mientras arranca `morgan-lock`, que la lee cuando está (`ESPERA`). El
-//! bloqueo no consulta nada por su cuenta (el greeter ni siquiera tiene sesión). Lo que falta
+//! `$XDG_RUNTIME_DIR` mientras arranca `morgan-lock`, que la lee cuando está (`ESPERA`). Lo
+//! único que el bloqueo sigue por su cuenta es el reproductor, que cambia con la pantalla
+//! bloqueada (el greeter no tiene sesión). Lo que falta
 //! en la foto es una tarjeta o una fila que no aparece.
 
 use std::io::Write;
@@ -12,6 +13,8 @@ use serde::{Deserialize, Serialize};
 
 /// Una foto más vieja que esto es de un bloqueo anterior: no se muestra.
 pub const CADUCA: Duration = Duration::from_secs(120);
+/// Cuánto después de empezar se sigue mostrando un evento (la agenda no trae cuándo termina).
+pub const EN_CURSO: i64 = 10 * 60;
 /// Cuánto la busca el bloqueo, ya en pantalla: un poco más de lo que morgan tarda como mucho.
 pub const ESPERA: Duration = Duration::from_secs(2);
 const ARCHIVO: &str = "morgan-lock-foto.json";
@@ -27,6 +30,20 @@ pub struct Foto {
     pub reproduccion: Option<Reproduccion>,
     /// Cuántas notificaciones hay por app, sin su contenido: en el bloqueo no se lee nada.
     pub avisos: Vec<Aviso>,
+    /// Los próximos eventos de la agenda, en orden. El bloqueo dice «mañana» o la hora según
+    /// cuándo se mira, y deja de mostrar el que ya pasó.
+    pub agenda: Vec<Evento>,
+    /// Quiénes frenan la suspensión por inactividad (vacío: se suspende como siempre).
+    pub sin_suspender: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Evento {
+    /// Segundos desde la época.
+    pub inicio: i64,
+    pub dia_entero: bool,
+    /// Vacío si el usuario no quiere que se lean en el bloqueo.
+    pub titulo: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +71,13 @@ pub struct Reproduccion {
     pub titulo: String,
     pub artista: String,
     pub reproduciendo: bool,
+    #[serde(default)]
+    pub puede_anterior: bool,
+    #[serde(default)]
+    pub puede_siguiente: bool,
+    /// La ruta local de la carátula, si el reproductor publica una.
+    #[serde(default)]
+    pub caratula: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,11 +141,20 @@ mod tests {
                 titulo: "a".into(),
                 artista: "b".into(),
                 reproduciendo: true,
+                puede_anterior: true,
+                puede_siguiente: false,
+                caratula: Some("/tmp/c.png".into()),
             }),
             avisos: vec![Aviso {
                 app: "Discord".into(),
                 cuantas: 3,
             }],
+            agenda: vec![Evento {
+                inicio: 1_800_000_000,
+                dia_entero: false,
+                titulo: "Reunión".into(),
+            }],
+            sin_suspender: vec!["Caffeine".into()],
         }
     }
 

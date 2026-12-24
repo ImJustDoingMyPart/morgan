@@ -27,6 +27,8 @@ pub const RADIO_TARJETA: f32 = 8.0;
 pub const RADIO_FILA: f32 = 4.0;
 /// Una fila de calendario.
 pub const DIA: f32 = 36.0;
+/// La carátula del reproductor (la del centro de control).
+pub const CARATULA: f32 = 72.0;
 
 pub const T_ETIQUETA: f32 = 14.0;
 pub const T_CUERPO: f32 = 18.0;
@@ -60,8 +62,9 @@ pub fn filas(n: u8) -> f32 {
 pub enum Pieza {
     /// Hora y fecha.
     Reloj,
-    /// El mes: una fila de iniciales de día y `semanas` filas de días.
-    Calendario { semanas: u8 },
+    /// El mes: una fila de iniciales de día, `semanas` filas de días y, debajo, los próximos
+    /// eventos de la agenda.
+    Calendario { semanas: u8, eventos: u8 },
     Clima,
     /// La cuenta con la clave; las `otras` cuentas, abajo, como filas.
     Cuenta { otras: u8 },
@@ -80,11 +83,27 @@ impl Pieza {
             Pieza::Reloj => {
                 RELLENO + linea(T_RELOJ) + HORA_FECHA + linea(T_CUERPO) + RELLENO
             }
-            Pieza::Calendario { semanas } => {
+            Pieza::Calendario { semanas, eventos } => {
+                let proximos = if eventos == 0 {
+                    0.0
+                } else {
+                    ESPACIO_FILA + filas(eventos)
+                };
                 RELLENO
                     + linea(T_ETIQUETA)
                     + BAJO_ETIQUETA
                     + (1 + semanas as u32) as f32 * DIA
+                    + proximos
+                    + RELLENO
+            }
+            // La carátula con los textos y, debajo, los tres botones.
+            Pieza::Reproduccion => {
+                RELLENO
+                    + linea(T_ETIQUETA)
+                    + BAJO_ETIQUETA
+                    + CARATULA
+                    + ESPACIO_FILA
+                    + ICONO_CAJA
                     + RELLENO
             }
             Pieza::Cuenta { otras } => {
@@ -95,7 +114,7 @@ impl Pieza {
                 };
                 RELLENO + AVATAR + BAJO_CABECERA + FILA + abajo + RELLENO
             }
-            Pieza::Clima | Pieza::Sesion | Pieza::Reproduccion => con_etiqueta(1),
+            Pieza::Clima | Pieza::Sesion => con_etiqueta(1),
             Pieza::Energia => con_etiqueta(3),
             Pieza::Estado { filas } | Pieza::Avisos { filas } => con_etiqueta(filas),
         }
@@ -151,9 +170,9 @@ pub type Columnas = Vec<Vec<Pieza>>;
 
 /// El bloqueo (boceto G con el orden del 2026-12-21): la hora y el calendario con el clima, la
 /// cuenta con la energía y el estado debajo, y lo familiar (reproducción y avisos) a la derecha.
-pub fn bloqueo(semanas: u8, estado: u8, avisos: u8) -> Columnas {
+pub fn bloqueo(semanas: u8, eventos: u8, estado: u8, avisos: u8) -> Columnas {
     vec![
-        vec![Pieza::Reloj, Pieza::Calendario { semanas }, Pieza::Clima],
+        vec![Pieza::Reloj, Pieza::Calendario { semanas, eventos }, Pieza::Clima],
         vec![
             Pieza::Cuenta { otras: 0 },
             Pieza::Energia,
@@ -167,7 +186,7 @@ pub fn bloqueo(semanas: u8, estado: u8, avisos: u8) -> Columnas {
 /// estado y energía.
 pub fn greeter(semanas: u8, otras: u8, estado: u8) -> Columnas {
     vec![
-        vec![Pieza::Reloj, Pieza::Calendario { semanas }],
+        vec![Pieza::Reloj, Pieza::Calendario { semanas, eventos: 0 }],
         vec![Pieza::Cuenta { otras }, Pieza::Sesion],
         vec![Pieza::Estado { filas: estado }, Pieza::Energia],
     ]
@@ -228,8 +247,8 @@ mod tests {
 
     fn todas() -> Vec<Columnas> {
         vec![
-            bloqueo(5, 3, 2),
-            bloqueo(6, 2, 0),
+            bloqueo(5, 0, 3, 2),
+            bloqueo(6, 2, 4, 3),
             greeter(5, 2, 3),
             greeter(6, 0, 2),
         ]

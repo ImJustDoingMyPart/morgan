@@ -4,19 +4,51 @@
 
 use std::time::Duration;
 
-use morgan_ipc::foto::{self, Aviso, Bateria, Clima, Foto, Red, Reproduccion};
+use morgan_ipc::foto::{self, Aviso, Bateria, Clima, Evento, Foto, Red, Reproduccion};
 
 use crate::bateria::{self, Carga};
-use crate::{clima, comando, config, mpris, notificaciones::modelo::Notificacion};
+use crate::{agenda, clima, comando, config, mpris, notificaciones::modelo::Notificacion};
 
 /// Lo más que se espera por los datos; el bloqueo los busca hasta `foto::ESPERA`.
 const TOPE: Duration = Duration::from_millis(1500);
+/// De sobra para las dos filas del bloqueo, aunque las primeras pasen con la pantalla bloqueada.
+const EVENTOS: usize = 8;
 
-pub async fn escribir(config_clima: &config::Clima, avisos: Vec<Aviso>) {
+/// Lo que morgan ya tiene en memoria al bloquear (no hay que esperar a nadie).
+pub struct Propio {
+    pub avisos: Vec<Aviso>,
+    pub agenda: Vec<Evento>,
+    pub sin_suspender: Vec<String>,
+}
+
+/// Los eventos que no terminaron, sin título si `titulos` es falso.
+pub fn proximos(lista: &[agenda::Evento], titulos: bool, ahora: &glib::DateTime) -> Vec<Evento> {
+    let zona = ahora.timezone();
+    let hoy = ahora.ymd();
+    lista
+        .iter()
+        .filter_map(|e| {
+            let c = e.comienzo(&zona)?;
+            let sigue = if e.dia_entero {
+                c.ymd() >= hoy
+            } else {
+                c.to_unix() + foto::EN_CURSO >= ahora.to_unix()
+            };
+            sigue.then(|| Evento {
+                inicio: c.to_unix(),
+                dia_entero: e.dia_entero,
+                titulo: if titulos { e.resumen.clone() } else { String::new() },
+            })
+        })
+        .take(EVENTOS)
+        .collect()
+}
+
+pub async fn escribir(config_clima: &config::Clima, propio: Propio) {
     let Some(ruta) = foto::ruta() else { return };
     // Antes del primer `await`, o sea antes de que arranque el bloqueo: no lee la vieja.
     let _ = std::fs::remove_file(&ruta);
-    let datos = futures_lite::future::or(tomar(config_clima, avisos), async {
+    let datos = futures_lite::future::or(tomar(config_clima, propio), async {
         glib::timeout_future(TOPE).await;
         None
     })
@@ -30,7 +62,7 @@ pub async fn escribir(config_clima: &config::Clima, avisos: Vec<Aviso>) {
     }
 }
 
-async fn tomar(config_clima: &config::Clima, avisos: Vec<Aviso>) -> Option<Foto> {
+async fn tomar(config_clima: &config::Clima, propio: Propio) -> Option<Foto> {
     let ((red, teclado), (bateria, reproduccion)) = futures_lite::future::zip(
         futures_lite::future::zip(red(), teclado()),
         futures_lite::future::zip(bateria::ahora(), mpris::ahora()),
@@ -48,8 +80,13 @@ async fn tomar(config_clima: &config::Clima, avisos: Vec<Aviso>) -> Option<Foto>
             titulo: r.titulo,
             artista: r.subtitulo,
             reproduciendo: r.estado == Some(crate::reproductor::Estado::Reproduciendo),
+            puede_anterior: r.puede_anterior,
+            puede_siguiente: r.puede_siguiente,
+            caratula: r.caratula,
         }),
-        avisos,
+        avisos: propio.avisos,
+        agenda: propio.agenda,
+        sin_suspender: propio.sin_suspender,
     })
 }
 
@@ -168,6 +205,28 @@ mod tests {
         let v = "X11 Layout: us\nX11 Variant: intl\n";
         assert_eq!(parsear_teclado(v).as_deref(), Some("us-intl"));
         assert_eq!(parsear_teclado("X11 Layout: (unset)\n"), None);
+    }
+
+    #[test]
+    fn de_la_agenda_quedan_los_que_siguen_y_sin_titulo_si_se_pide() {
+        let ahora = glib::DateTime::from_iso8601("2026-12-24T12:00:00Z", None).unwrap();
+        let ev = |inicio: &str, dia_entero| agenda::Evento {
+            inicio: inicio.into(),
+            dia_entero,
+            resumen: "Cena".into(),
+            lugar: String::new(),
+        };
+        let lista = [
+            ev("2026-12-24T00:00:00Z", true),
+            ev("2026-12-24T09:00:00Z", false),
+            ev("2026-12-24T11:55:00Z", false),
+            ev("2026-12-25T21:00:00Z", false),
+        ];
+        let p = proximos(&lista, true, &ahora);
+        assert_eq!(p.len(), 3, "{p:?}");
+        assert!(p[0].dia_entero);
+        assert_eq!(p[1].titulo, "Cena");
+        assert!(proximos(&lista, false, &ahora).iter().all(|e| e.titulo.is_empty()));
     }
 
     #[test]

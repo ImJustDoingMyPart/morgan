@@ -249,6 +249,7 @@ pub enum Cambio {
     Bloquear(u32),
     Suspender(u32),
     Fundido(bool),
+    TitulosDeEventos(bool),
 }
 
 /// Dónde está un atajo propio: suelto o adentro de un modo.
@@ -342,6 +343,7 @@ impl Cambio {
             Cambio::Bloquear(m) => c.idle.bloquear = *m,
             Cambio::Suspender(m) => c.idle.suspender = *m,
             Cambio::Fundido(v) => c.idle.fundido = *v,
+            Cambio::TitulosDeEventos(v) => c.idle.titulos_de_eventos = *v,
             Cambio::SonidoNotificaciones(v) => c.notificaciones.sonido = *v,
             Cambio::Paso(p) => c.sonido.paso = *p,
             Cambio::Amplificar(v) => c.sonido.amplificar = *v,
@@ -706,6 +708,14 @@ pub fn pagina_fija(cat: Categoria, c: &Config, apps_historial: &[String]) -> Opt
                     Control::Casilla {
                         activa: c.idle.fundido,
                         que: Que::Config(Cambio::Fundido(!c.idle.fundido)),
+                    },
+                ),
+                ajuste(
+                    tr!("Títulos de la agenda"),
+                    tr!("el bloqueo muestra cómo se llaman los próximos eventos; sin esto, solo cuándo son"),
+                    Control::Casilla {
+                        activa: c.idle.titulos_de_eventos,
+                        que: Que::Config(Cambio::TitulosDeEventos(!c.idle.titulos_de_eventos)),
                     },
                 ),
             ],

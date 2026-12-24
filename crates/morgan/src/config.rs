@@ -689,6 +689,9 @@ pub struct Idle {
     /// Un fundido a negro de 2 s antes de apagar y de bloquear; una tecla lo cancela.
     #[serde(rename = "fade")]
     pub fundido: bool,
+    /// Si en el bloqueo se leen los títulos de la agenda o solo cuándo es cada evento.
+    #[serde(rename = "lock_event_titles")]
+    pub titulos_de_eventos: bool,
 }
 
 impl Default for Idle {
@@ -698,6 +701,7 @@ impl Default for Idle {
             bloquear: 20,
             suspender: 60,
             fundido: true,
+            titulos_de_eventos: true,
         }
     }
 }

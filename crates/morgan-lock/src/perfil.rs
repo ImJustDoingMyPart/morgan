@@ -145,6 +145,17 @@ pub(crate) fn tm_local() -> (libc::tm, i64) {
     (tm, ts.tv_nsec)
 }
 
+/// La hora local de un momento, en segundos desde la época.
+pub(crate) fn tm_de(segundos: i64) -> libc::tm {
+    let t = segundos as libc::time_t;
+    // SAFETY: punteros a locales, del tamaño que piden.
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        tm
+    }
+}
+
 /// `strftime` en el idioma de la sesión (como GTK).
 pub(crate) fn formato(tm: &libc::tm, f: &std::ffi::CStr) -> String {
     let mut buf = [0u8; 128];

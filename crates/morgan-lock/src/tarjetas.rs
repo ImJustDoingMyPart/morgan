@@ -10,7 +10,9 @@ use std::collections::HashMap;
 
 use vello::Scene;
 use vello::kurbo::{Affine, Circle, Rect, RoundedRect};
-use vello::peniko::{BlendMode, Fill, Gradient};
+use vello::peniko::{
+    BlendMode, Blob, Fill, Gradient, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
+};
 
 use crate::bento::{self, Caja, Pieza};
 use crate::clave::Clase;
@@ -21,7 +23,7 @@ use crate::escena::{
 use morgan_motor::curva::ease_out;
 use crate::perfil;
 use crate::texto::{self, Textos};
-use morgan_ipc::foto::Foto;
+use morgan_ipc::foto::{Evento, Foto};
 use morgan_motor::color::pincel;
 
 const NEGRITA: f32 = 700.0;
@@ -41,6 +43,11 @@ const G_BATERIA: &str = "\u{f0079}";
 const G_CARGANDO: &str = "\u{f0084}";
 const G_TECLADO: &str = "\u{f030c}";
 const G_PLAY: &str = "\u{f040a}";
+const G_ANTERIOR: &str = "\u{f045f}";
+const G_SIGUIENTE: &str = "\u{f0211}";
+const G_NOTA: &str = "\u{f0387}";
+const G_EVENTO: &str = "\u{f00ed}";
+const G_DESPIERTA: &str = "\u{f0176}";
 const G_PAUSA: &str = "\u{f03e4}";
 const G_CAMPANA: &str = "\u{f009a}";
 
@@ -65,8 +72,39 @@ pub enum Toque {
     Energia(Accion),
     /// El ojo de la caja de la clave: muestra u oculta lo escrito.
     Ojo,
-    /// La fila del reproductor (solo en el bloqueo): play o pausa.
-    Reproduccion,
+    /// Un botón del reproductor (solo en el bloqueo).
+    Repro(Boton),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Boton {
+    Anterior,
+    Play,
+    Siguiente,
+}
+
+impl Boton {
+    pub const TODOS: [Boton; 3] = [Boton::Anterior, Boton::Play, Boton::Siguiente];
+
+    /// El método de `org.mpris.MediaPlayer2.Player`.
+    pub fn metodo(self) -> &'static str {
+        match self {
+            Boton::Anterior => "Previous", // no-tr
+            Boton::Play => "PlayPause", // no-tr
+            Boton::Siguiente => "Next", // no-tr
+        }
+    }
+}
+
+/// Los tres botones del reproductor, centrados debajo de la carátula.
+fn botones(c: Caja) -> [Caja; 3] {
+    let ancho = 3.0 * bento::ICONO_CAJA + 2.0 * bento::ESPACIO_FILA;
+    std::array::from_fn(|i| Caja {
+        x: c.x + (c.w - ancho) / 2.0 + i as f32 * (bento::ICONO_CAJA + bento::ESPACIO_FILA),
+        y: bajo_etiqueta(c) + bento::CARATULA + bento::ESPACIO_FILA,
+        w: bento::ICONO_CAJA,
+        h: bento::ICONO_CAJA,
+    })
 }
 
 /// Lo que hacen las filas de energía.
@@ -107,7 +145,12 @@ pub fn toque(
     let semanas = Mes::ahora().semanas();
     let todas = match otras {
         Some(o) => bento::greeter(semanas, o.min(255) as u8, filas_estado(foto)),
-        None => bento::bloqueo(semanas, filas_estado(foto), filas_avisos(foto)),
+        None => bento::bloqueo(
+            semanas,
+            proximos(foto, ahora_s()).len() as u8,
+            filas_estado(foto),
+            filas_avisos(foto),
+        ),
     };
     let otras = otras.unwrap_or(0);
     let cols = columnas(todas, foto);
@@ -127,8 +170,12 @@ pub fn toque(
             Pieza::Sesion if dentro(fila_en(caja, bajo_etiqueta(caja), 0)) => {
                 return Some(Toque::Sesion);
             }
-            Pieza::Reproduccion if dentro(fila_en(caja, bajo_etiqueta(caja), 0)) => {
-                return Some(Toque::Reproduccion);
+            Pieza::Reproduccion => {
+                let Some(r) = &foto.reproduccion else { continue };
+                let puede = [r.puede_anterior, true, r.puede_siguiente];
+                if let Some(i) = (0..3).find(|&i| puede[i] && dentro(botones(caja)[i])) {
+                    return Some(Toque::Repro(Boton::TODOS[i]));
+                }
             }
             Pieza::Energia => {
                 if let Some(a) = (0..3u8)
@@ -220,9 +267,60 @@ fn partes_reloj(vieja: &str, nueva: &str) -> (String, String, String) {
     (igual, antes, ahora)
 }
 
-/// Las filas de la tarjeta de estado: red, batería y teclado, las que haya.
+/// Las filas de la tarjeta de estado: red, batería, teclado y lo que frena la suspensión.
 pub fn filas_estado(f: &Foto) -> u8 {
-    f.red.is_some() as u8 + f.bateria.is_some() as u8 + f.teclado.is_some() as u8
+    f.red.is_some() as u8
+        + f.bateria.is_some() as u8
+        + f.teclado.is_some() as u8
+        + !f.sin_suspender.is_empty() as u8
+}
+
+/// Los eventos que se listan bajo el mes.
+const EVENTOS_MAX: usize = 2;
+
+fn ahora_s() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn dia(tm: &libc::tm) -> (i32, i32) {
+    (tm.tm_year, tm.tm_yday)
+}
+
+/// Los que todavía no pasaron a esta hora (el bloqueo puede durar horas).
+fn proximos(f: &Foto, ahora: i64) -> Vec<&Evento> {
+    let hoy = dia(&perfil::tm_de(ahora));
+    f.agenda
+        .iter()
+        .filter(|e| {
+            if e.dia_entero {
+                dia(&perfil::tm_de(e.inicio)) >= hoy
+            } else {
+                e.inicio + morgan_ipc::foto::EN_CURSO >= ahora
+            }
+        })
+        .take(EVENTOS_MAX)
+        .collect()
+}
+
+/// «Hoy · 15:00», «Mañana», «vie 27 · 10:00».
+fn cuando(e: &Evento, ahora: i64) -> String {
+    let tm = perfil::tm_de(e.inicio);
+    // Desde el mediodía, para que un cambio de hora no saltee ni repita un día.
+    let mediodia = ahora - i64::from(perfil::tm_de(ahora).tm_hour - 12) * 3600;
+    let fecha = if dia(&tm) == dia(&perfil::tm_de(ahora)) {
+        tr!("Hoy").to_owned()
+    } else if dia(&tm) == dia(&perfil::tm_de(mediodia + 86_400)) {
+        tr!("Mañana").to_owned()
+    } else {
+        perfil::formato(&tm, c"%a %-d") // no-tr
+    };
+    if e.dia_entero {
+        fecha
+    } else {
+        format!("{fecha} · {}", perfil::formato(&tm, c"%H:%M")) // no-tr
+    }
 }
 
 /// Las apps que se listan en los avisos; el resto no entra en la tarjeta.
@@ -305,6 +403,25 @@ fn dia_de_semana(anio: i32, mes: u32, dia: u32) -> u8 {
 pub struct Cache {
     textos: HashMap<(String, u32, u32, u32), parley::Layout<u8>>,
     mes: Option<Mes>,
+    /// La última carátula pedida y sus píxeles (nada si no se pudo leer).
+    caratula: Option<(std::path::PathBuf, Option<ImageData>)>,
+}
+
+/// La carátula, recortada al cuadrado y al doble de su tamaño en la tarjeta (alcanza para
+/// cualquier escala).
+fn leer_caratula(ruta: &std::path::Path) -> Option<ImageData> {
+    let lado = 2 * bento::CARATULA as u32;
+    let img = image::open(ruta)
+        .ok()?
+        .resize_to_fill(lado, lado, image::imageops::FilterType::Triangle)
+        .into_rgba8();
+    Some(ImageData {
+        data: Blob::new(std::sync::Arc::new(img.into_raw())),
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        width: lado,
+        height: lado,
+    })
 }
 
 struct Trazo<'a> {
@@ -416,6 +533,35 @@ impl Trazo<'_> {
             .entry(clave)
             .or_insert_with(|| textos.armar_con_peso(&[(txt, 0)], px, peso, k));
         (texto::caja(l).0 / self.k) as f32
+    }
+
+    /// El texto, cortado con «…» si no entra en `ancho`.
+    fn recortar_a(&mut self, txt: &str, px: f32, ancho: f32) -> String {
+        let mut max = txt.chars().count();
+        let mut r = txt.to_owned();
+        while max > 1 && self.ancho_de(&r, px, 400.0) > ancho {
+            max -= 1;
+            r = recortar(txt, max);
+        }
+        r
+    }
+
+    /// Una imagen cuadrada que llena `c`, con las esquinas redondeadas.
+    fn imagen(&mut self, img: &ImageData, c: Caja, radio: f32) {
+        let r = RoundedRect::new(
+            c.x as f64,
+            c.y as f64,
+            c.der() as f64,
+            c.abajo() as f64,
+            radio as f64,
+        );
+        let tr = self.tr();
+        self.s.push_clip_layer(Fill::NonZero, tr, &r);
+        let lugar = tr
+            * Affine::translate((c.x as f64, c.y as f64))
+            * Affine::scale(c.w as f64 / img.width as f64);
+        self.s.draw_image(&ImageBrush::new(img.clone()), lugar);
+        self.s.pop_layer();
     }
 
     /// Un glifo centrado en una caja de `ICONO_CAJA`.
@@ -544,7 +690,12 @@ pub fn pintar(
     let todas = if e.eleccion.is_some() {
         bento::greeter(semanas, c.otras.len().min(255) as u8, filas_estado(&e.foto))
     } else {
-        bento::bloqueo(semanas, filas_estado(&e.foto), filas_avisos(&e.foto))
+        bento::bloqueo(
+            semanas,
+            proximos(&e.foto, ahora_s()).len() as u8,
+            filas_estado(&e.foto),
+            filas_avisos(&e.foto),
+        )
     };
     let cols = columnas(todas, &e.foto);
     // El bloque se arma y se centra en la escala de `bento` (la pantalla dividida por el
@@ -676,7 +827,10 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
                 + bento::linea(bento::T_CUERPO) / 2.0;
             tz.texto(&e.fecha, bento::T_CUERPO, 400.0, p.on_surface, izq, y, 0.0);
         }
-        Pieza::Calendario { .. } => calendario(tz, mes, caja),
+        Pieza::Calendario { semanas, .. } => {
+            calendario(tz, mes, caja);
+            agenda(tz, e, caja, semanas);
+        }
         Pieza::Cuenta { .. } => cabecera_y_clave(tz, e, c, caja, dx, t),
         Pieza::Sesion => {
             tz.etiqueta(caja, tr!("Sesión"));
@@ -805,55 +959,97 @@ fn estado(tz: &mut Trazo, e: &Estado, caja: Caja) {
     if let Some(t) = &foto.teclado {
         filas.push((G_TECLADO, tr!("Teclado").to_owned(), recortar(t, 18)));
     }
+    if let Some(quien) = foto.sin_suspender.first() {
+        let mas = match foto.sin_suspender.len() - 1 {
+            0 => String::new(),
+            n => format!(" +{n}"),
+        };
+        filas.push((
+            G_DESPIERTA,
+            tr!("Sin reposo").to_owned(),
+            format!("{}{mas}", recortar(quien, 14 - mas.len())),
+        ));
+    }
     for (i, (g, n, d)) in filas.iter().enumerate() {
         fila_de_lista(tz, fila_en(caja, bajo_etiqueta(caja), i as u8), g, n, d);
     }
 }
 
+/// Como la del centro de control: la carátula con los textos al lado y los botones abajo,
+/// centrados, que toman el acento al pasar por encima.
 fn reproduccion(tz: &mut Trazo, e: &Estado, caja: Caja, t: i64) {
     let Some(r) = &e.foto.reproduccion else {
         return;
     };
     let p = *tz.p;
     tz.etiqueta(caja, tr!("Reproducción"));
-    let f = fila_en(caja, bajo_etiqueta(caja), 0);
-    let ico = tz.fila_h(f, 0.0, e.hover_valor(Toque::Reproduccion, t));
-    tz.icono(
-        if r.reproduciendo { G_PLAY } else { G_PAUSA },
-        p.on_surface_variant,
-        ico,
-    );
-    let x = ico.der() + 12.0;
-    let y = f.y + f.h / 2.0;
-    if r.artista.is_empty() {
-        tz.texto(
-            &recortar(&r.titulo, 22),
-            bento::T_CUERPO,
-            400.0,
-            p.on_surface,
-            x,
-            y,
-            0.0,
-        );
-    } else {
-        tz.texto(
-            &recortar(&r.titulo, 22),
-            bento::T_CUERPO,
-            400.0,
-            p.on_surface,
-            x,
-            y - 10.0,
-            0.0,
-        );
-        tz.texto(
-            &recortar(&r.artista, 28),
-            bento::T_ETIQUETA,
-            400.0,
-            p.on_surface_variant,
-            x,
-            y + 12.0,
-            0.0,
-        );
+    let arte = Caja {
+        x: caja.x + bento::RELLENO,
+        y: bajo_etiqueta(caja),
+        w: bento::CARATULA,
+        h: bento::CARATULA,
+    };
+    if let Some(ruta) = &r.caratula
+        && tz.cache.caratula.as_ref().is_none_or(|c| &c.0 != ruta)
+    {
+        tz.cache.caratula = Some((ruta.clone(), leer_caratula(ruta)));
+    }
+    let imagen = r.caratula.as_ref().and_then(|ruta| {
+        let c = tz.cache.caratula.as_ref()?;
+        (&c.0 == ruta).then(|| c.1.clone())?
+    });
+    match imagen {
+        Some(img) => tz.imagen(&img, arte, bento::RADIO_FILA),
+        None => {
+            tz.rect(arte, 0.0, bento::RADIO_FILA, con_alfa(&p.on_surface, 0.06));
+            tz.icono(G_NOTA, p.on_surface_variant, arte);
+        }
+    }
+    let x = arte.der() + 12.0;
+    let ancho = caja.der() - bento::RELLENO - x;
+    let y = arte.y + arte.h / 2.0;
+    let dy = if r.artista.is_empty() { 0.0 } else { 11.0 };
+    let titulo = tz.recortar_a(&r.titulo, bento::T_CUERPO, ancho);
+    tz.texto(&titulo, bento::T_CUERPO, 400.0, p.on_surface, x, y - dy, 0.0);
+    let artista = tz.recortar_a(&r.artista, bento::T_ETIQUETA, ancho);
+    let tenue = con_alfa(&p.on_surface, 0.5);
+    tz.texto(&artista, bento::T_ETIQUETA, 400.0, tenue, x, y + dy + 2.0, 0.0);
+
+    let iconos = [
+        (G_ANTERIOR, r.puede_anterior),
+        (if r.reproduciendo { G_PAUSA } else { G_PLAY }, true),
+        (G_SIGUIENTE, r.puede_siguiente),
+    ];
+    for ((boton, c), (g, puede)) in Boton::TODOS.into_iter().zip(botones(caja)).zip(iconos) {
+        let color = if puede {
+            mezclar(&p.on_surface, &p.primary, e.hover_valor(Toque::Repro(boton), t))
+        } else {
+            con_alfa(&p.on_surface, 0.5)
+        };
+        tz.icono(g, color, c);
+    }
+}
+
+/// Los próximos eventos, como filas debajo del mes. Sin título (el usuario no quiere que se
+/// lea), la fila dice solo cuándo es.
+fn agenda(tz: &mut Trazo, e: &Estado, caja: Caja, semanas: u8) {
+    let p = *tz.p;
+    let ahora = ahora_s();
+    let y0 = bajo_etiqueta(caja) + (1 + semanas) as f32 * bento::DIA + bento::ESPACIO_FILA;
+    for (i, ev) in proximos(&e.foto, ahora).into_iter().enumerate() {
+        let f = fila_en(caja, y0, i as u8);
+        let ico = tz.fila(f, 0.0);
+        tz.icono(G_EVENTO, p.on_surface_variant, ico);
+        let x = ico.der() + 12.0;
+        let y = f.y + f.h / 2.0;
+        let cuando = cuando(ev, ahora);
+        if ev.titulo.is_empty() {
+            tz.texto(&cuando, bento::T_CUERPO, 400.0, p.on_surface, x, y, 0.0);
+        } else {
+            let titulo = tz.recortar_a(&ev.titulo, bento::T_CUERPO, f.der() - 16.0 - x);
+            tz.texto(&titulo, bento::T_CUERPO, 400.0, p.on_surface, x, y - 10.0, 0.0);
+            tz.texto(&cuando, bento::T_ETIQUETA, 400.0, p.on_surface_variant, x, y + 12.0, 0.0);
+        }
     }
 }
 
@@ -1170,6 +1366,9 @@ mod tests {
                 titulo: "t".into(),
                 artista: "a".into(),
                 reproduciendo: true,
+                puede_anterior: true,
+                puede_siguiente: true,
+                caratula: None,
             }),
             avisos: vec![
                 Aviso {
@@ -1178,6 +1377,8 @@ mod tests {
                 };
                 5
             ],
+            agenda: Vec::new(),
+            sin_suspender: Vec::new(),
         }
     }
 
@@ -1186,12 +1387,12 @@ mod tests {
         let f = completa();
         let (est, av) = (filas_estado(&f), filas_avisos(&f));
         assert_eq!((est, av), (3, 3));
-        let todas = columnas(bento::bloqueo(5, est, av), &f);
+        let todas = columnas(bento::bloqueo(5, 0, est, av), &f);
         assert_eq!(todas.len(), 3);
         assert_eq!(todas.iter().flatten().count(), 8);
         // Sin foto, el bloqueo queda en las dos columnas de siempre y el greeter en tres.
         let vacia = Foto::default();
-        let b = columnas(bento::bloqueo(5, 0, 0), &vacia);
+        let b = columnas(bento::bloqueo(5, 0, 0, 0), &vacia);
         assert_eq!(b.len(), 2);
         let g = columnas(bento::greeter(5, 2, 0), &vacia);
         assert_eq!(g.len(), 3);
@@ -1220,7 +1421,7 @@ mod tests {
         for otras in [None, Some(2)] {
             let todas = match otras {
                 Some(o) => bento::greeter(Mes::ahora().semanas(), o as u8, 3),
-                None => bento::bloqueo(Mes::ahora().semanas(), 3, 0),
+                None => bento::bloqueo(Mes::ahora().semanas(), 0, 3, 0),
             };
             let cols = columnas(todas, &foto);
             let energia = bento::colocar(&cols, ancho, alto, 1.0)
@@ -1237,25 +1438,50 @@ mod tests {
     }
 
     #[test]
-    fn la_fila_del_reproductor_se_toca_solo_si_hay_reproductor() {
+    fn los_botones_del_reproductor_se_tocan_solo_si_pueden() {
         let (ancho, alto) = (1600.0, 900.0);
         let mut foto = foto_con_estado();
         foto.reproduccion = Some(morgan_ipc::foto::Reproduccion {
             titulo: "a".into(),
             artista: "b".into(),
             reproduciendo: true,
+            puede_anterior: false,
+            puede_siguiente: true,
+            caratula: None,
         });
         let en = |c: Caja| (c.x + c.w / 2.0, c.y + c.h / 2.0);
-        let cols = columnas(bento::bloqueo(Mes::ahora().semanas(), 3, 0), &foto);
+        let cols = columnas(bento::bloqueo(Mes::ahora().semanas(), 0, 3, 0), &foto);
         let caja = bento::colocar(&cols, ancho, alto, 1.0)
             .into_iter()
             .find(|(p, _)| *p == Pieza::Reproduccion)
             .unwrap()
             .1;
-        let fila = fila_en(caja, bajo_etiqueta(caja), 0);
-        assert_eq!(toque((ancho, alto), None, &foto, en(fila)), Some(Toque::Reproduccion));
+        let [ant, play, sig] = botones(caja);
+        assert!(play.abajo() <= caja.abajo() - bento::RELLENO + 0.01);
+        let en_boton = |c| toque((ancho, alto), None, &foto, en(c));
+        assert_eq!(en_boton(ant), None);
+        assert_eq!(en_boton(play), Some(Toque::Repro(Boton::Play)));
+        assert_eq!(en_boton(sig), Some(Toque::Repro(Boton::Siguiente)));
         foto.reproduccion = None;
-        assert_ne!(toque((ancho, alto), None, &foto, en(fila)), Some(Toque::Reproduccion));
+        assert_eq!(toque((ancho, alto), None, &foto, en(play)), None);
+    }
+
+    #[test]
+    fn de_la_agenda_se_ven_dos_que_no_hayan_pasado() {
+        let ahora = 1_800_000_000;
+        let ev = |inicio| Evento {
+            inicio,
+            dia_entero: false,
+            titulo: String::new(),
+        };
+        let foto = Foto {
+            agenda: vec![ev(ahora - 3_600), ev(ahora - 60), ev(ahora + 60), ev(ahora + 120)],
+            ..Foto::default()
+        };
+        let v: Vec<i64> = proximos(&foto, ahora).iter().map(|e| e.inicio - ahora).collect();
+        assert_eq!(v, [-60, 60]);
+        // Tres días después ya no queda ninguno.
+        assert!(proximos(&foto, ahora + 3 * 86_400).is_empty());
     }
 
     #[test]

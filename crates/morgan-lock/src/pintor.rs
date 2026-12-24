@@ -389,8 +389,16 @@ mod tests {
                     bateria: Some(Bateria { porcentaje: 82, cargando: true }),
                     teclado: Some("latam".into()),
                     clima: Some(Clima { glifo: "\u{f0590}".into(), descripcion: "Parcialmente nublado".into(), temperatura: "24°".into() }),
-                    reproduccion: Some(Reproduccion { titulo: "Una canción larga de verdad".into(), artista: "Alguien".into(), reproduciendo: true }),
+                    reproduccion: Some(Reproduccion { titulo: "Una canción larga de verdad".into(), artista: "Alguien".into(), reproduciendo: true, puede_anterior: true, puede_siguiente: false, caratula: std::env::var_os("MORGAN_LOCK_CARATULA").map(Into::into) }),
                     avisos: vec![Aviso { app: "Discord".into(), cuantas: 3 }, Aviso { app: "Correo".into(), cuantas: 1 }],
+                    agenda: {
+                        let ahora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+                        vec![
+                            Evento { inicio: ahora + 3_600, dia_entero: false, titulo: "Reunión de tesis con la directora".into() },
+                            Evento { inicio: ahora + 86_400, dia_entero: false, titulo: "Dentista".into() },
+                        ]
+                    },
+                    sin_suspender: vec!["firefox".into(), "Steam".into()],
                 };
             }
             Ok("greeter" | "canje") => {
