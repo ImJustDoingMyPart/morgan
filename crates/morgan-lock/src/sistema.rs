@@ -65,9 +65,10 @@ async fn play_pausa_async() -> zbus::Result<()> {
     .await?;
     let nombres: Vec<String> = bus.call("ListNames", &()).await?;
     let mut candidatos: Vec<(String, String)> = Vec::new();
-    for n in nombres.into_iter().filter(|n| {
-        n.starts_with(PREFIJO) && n != "org.mpris.MediaPlayer2.playerctld"
-    }) {
+    for n in nombres
+        .into_iter()
+        .filter(|n| n.starts_with(PREFIJO) && n != "org.mpris.MediaPlayer2.playerctld")
+    {
         let p = Proxy::new(
             &c,
             n.as_str(),
@@ -83,7 +84,9 @@ async fn play_pausa_async() -> zbus::Result<()> {
     }
     candidatos.sort();
     let con = |e: &str| candidatos.iter().find(|c| c.1 == e);
-    let Some((nombre, _)) = con("Playing").or_else(|| con("Paused")).or(candidatos.first())
+    let Some((nombre, _)) = con("Playing") // no-tr
+        .or_else(|| con("Paused")) // no-tr
+        .or(candidatos.first())
     else {
         return Ok(());
     };
@@ -117,9 +120,9 @@ async fn bateria(c: &Connection) -> Option<Bateria> {
     .await?;
     bateria_de(
         p.get_property("IsPresent").await.ok()?,
-        p.get_property("Type").await.ok()?,
-        p.get_property("State").await.ok()?,
-        p.get_property("Percentage").await.ok()?,
+        p.get_property("Type").await.ok()?,       // no-tr
+        p.get_property("State").await.ok()?,      // no-tr
+        p.get_property("Percentage").await.ok()?, // no-tr
     )
 }
 
@@ -148,9 +151,9 @@ async fn red(c: &Connection) -> Option<Red> {
             continue;
         };
         let (Ok(estado), Ok(tipo), Ok(nombre)) = (
-            a.get_property::<u32>("State").await,
-            a.get_property::<String>("Type").await,
-            a.get_property::<String>("Id").await,
+            a.get_property::<u32>("State").await,   // no-tr
+            a.get_property::<String>("Type").await, // no-tr
+            a.get_property::<String>("Id").await,   // no-tr
         ) else {
             continue;
         };

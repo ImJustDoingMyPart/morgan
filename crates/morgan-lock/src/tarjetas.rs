@@ -259,7 +259,7 @@ impl Mes {
     pub fn ahora() -> Self {
         let (mut tm, _) = perfil::tm_local();
         let (anio, mes, hoy) = (tm.tm_year + 1900, tm.tm_mon as u32 + 1, tm.tm_mday as u8);
-        let titulo = perfil::formato(&tm, c"%B %Y").to_uppercase();
+        let titulo = perfil::formato(&tm, c"%B %Y").to_uppercase(); // no-tr
         let iniciales = std::array::from_fn(|i| {
             tm.tm_wday = (i as i32 + 1) % 7;
             perfil::formato(&tm, c"%a")
