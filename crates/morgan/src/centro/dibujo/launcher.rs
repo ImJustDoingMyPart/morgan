@@ -8,6 +8,8 @@
 //! seis filas de 36 (el ícono de 24 con 6 arriba y abajo, 10 a los costados) con 4 entre
 //! ellas, y el riel de 8 a 4 de la lista. La letra, a 10 pt.
 
+use crate::dock::modelo::ALTO_PUNTO;
+use morgan_idioma::tr;
 use std::time::{Duration, Instant};
 
 use morgan_motor::color::{Color, Paleta, con_alfa, mezclar};
@@ -403,6 +405,7 @@ impl LauncherUi {
         let Some(f) = self.lista.filas.get(i) else {
             return;
         };
+        let abierta = f.abierta;
         let mut x = FILA_X;
         match &f.icono {
             Some(IconoFila::Imagen(img)) => t.push(Trazo::Imagen {
@@ -436,7 +439,16 @@ impl LauncherUi {
             .iter()
             .map(|(s, r, px)| (s.as_str(), *r, *px))
             .collect();
-        let l = self.rotulos.tramos(&partes, ANCHO_LISTA - FILA_X - x);
+        let elegida = f.abierta && i == self.elegida;
+        let aviso = elegida.then(|| {
+            self.rotulos
+                .linea(tr!("Shift+Enter: ventana nueva"), letra_chica(), 400.0)
+        });
+        let ancho_aviso = aviso.as_ref().map_or(0.0, |l| {
+            texto::caja(l).0 / f64::from(self.rotulos.escala())
+        });
+        let libre = ANCHO_LISTA - FILA_X - x - aviso.as_ref().map_or(0.0, |_| ancho_aviso + ICONO_TEXTO);
+        let l = self.rotulos.tramos(&partes, libre);
         // Por la línea de base de la letra de la etiqueta: un emoji (otra fuente, más alta)
         // no corre el renglón, como en GTK.
         let e = self.escala();
@@ -458,6 +470,26 @@ impl LauncherUi {
                 atenuado(&p.tertiary),
             ],
         });
+        if let Some(l) = aviso {
+            // Sobre la misma línea de base que el nombre.
+            let corrida = base - texto::linea_de_base(&l) / e;
+            t.push(Trazo::Texto {
+                l,
+                x: ANCHO_LISTA - FILA_X - ancho_aviso,
+                y: y + FILA_Y + ((ICONO - alto) / 2.0).floor() + corrida,
+                color: atenuado(&p.on_surface),
+            });
+        }
+        // El punto del dock para una ventana abierta, bajo el ícono.
+        if abierta {
+            let (cx, cy) = (FILA_X + ICONO / 2.0, y + FILA_Y + ICONO + ALTO_PUNTO / 2.0 + 1.0);
+            let medio = ALTO_PUNTO / 2.0;
+            t.push(Trazo::Caja {
+                r: Rect::new(cx - medio, cy - medio, cx + medio, cy + medio),
+                radio: medio,
+                color: p.primary,
+            });
+        }
     }
 
     /// La franja de rofi: el degradé recorre todo el alto, el riel lo muestra tenue y la

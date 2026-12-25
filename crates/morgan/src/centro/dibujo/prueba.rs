@@ -392,6 +392,7 @@ fn captura_del_launcher() {
         resaltes_generico: Vec::new(),
         tipo: TipoFila::Cierra,
         carpeta: false,
+        abierta: nombre == "Archivos",
     };
     let mut filas = vec![
         fila("Archivos", None, vec![]),

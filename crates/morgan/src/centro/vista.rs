@@ -311,6 +311,8 @@ pub struct FilaLauncher {
     pub resaltes: Vec<(usize, usize)>,
     pub resaltes_generico: Vec<(usize, usize)>,
     pub tipo: TipoFila,
+    /// Una app con ventana: lleva el punto, y elegida dice cómo pedir otra.
+    pub abierta: bool,
     /// Una carpeta de emoji (la flecha a la derecha la abre).
     pub carpeta: bool,
 }

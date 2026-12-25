@@ -120,7 +120,7 @@ pub fn con_uwsm() -> bool {
 pub fn lanzar_app_nueva(id: &str) {
     let exec = gio_unix::DesktopAppInfo::new(id)
         .filter(|d| d.boolean("DBusActivatable"))
-        .and_then(|d| d.string("Exec"))
+        .and_then(|d| d.string("Exec")) // no-tr
         .and_then(|e| argumentos_de_exec(&e));
     let Some(exec) = exec else {
         return lanzar_app(id, &[]);

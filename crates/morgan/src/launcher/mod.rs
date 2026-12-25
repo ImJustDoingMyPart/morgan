@@ -23,7 +23,7 @@ use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
 use crate::aplicacion;
 use crate::centro::Centro;
-use crate::compositor::Compositor;
+use crate::compositor::{Cliente, Compositor};
 use crate::centro::hilo::Orden;
 use crate::centro::vista::{
     EventoLauncher, FilaLauncher, IconoFila, ListaLauncher, TipoFila, Turno,
@@ -79,6 +79,10 @@ struct Inner {
     al_menu: RefCell<Option<AlMenu>>,
     visibles: RefCell<Vec<usize>>,
     uso_apps: RefCell<Uso>,
+    /// Las clases de cada app del catálogo, para saber cuáles tienen ventana.
+    clases: RefCell<HashMap<String, Vec<String>>>,
+    /// Las ventanas al abrir el launcher.
+    ventanas: RefCell<Vec<Cliente>>,
     uso_simbolos: RefCell<Uso>,
     /// La carpeta abierta, si hay: un grupo de emoji o, en el modo Calendario, un servicio.
     carpeta: Cell<Option<usize>>,
@@ -220,6 +224,8 @@ impl Launcher {
             al_menu: RefCell::default(),
             visibles: RefCell::default(),
             uso_apps: RefCell::new(uso_apps),
+            clases: RefCell::default(),
+            ventanas: RefCell::default(),
             uso_simbolos: RefCell::new(uso_simbolos),
             carpeta: Cell::new(None),
             copiado: RefCell::new(None),
@@ -317,7 +323,9 @@ impl Launcher {
                 if i.apps_sucias.get() {
                     self.leer_apps();
                 }
+                i.ventanas.borrow_mut().clear();
                 self.filtrar();
+                self.leer_ventanas();
             }
             Modo::Simbolos => {
                 if !i.simbolos.borrow().cargado {
@@ -341,6 +349,20 @@ impl Launcher {
                 self.leer_copiado();
             }
         }
+    }
+
+    /// Para marcar las apps abiertas; la lista ya se ve y se vuelve a pintar con las marcas.
+    fn leer_ventanas(&self) {
+        let yo = self.clone();
+        let carga = self.inner.carga.get();
+        glib::MainContext::default().spawn_local(async move {
+            let ventanas = yo.inner.compositor.clientes().await.unwrap_or_default();
+            if yo.inner.carga.get() != carga || !yo.abierto() || ventanas.is_empty() {
+                return;
+            }
+            yo.inner.ventanas.replace(ventanas);
+            yo.filtrar();
+        });
     }
 
     pub fn cerrar(&self) {
@@ -465,6 +487,7 @@ impl Launcher {
             resaltes: Vec::new(),
             resaltes_generico: Vec::new(),
             tipo: accion.tipo(),
+            abierta: false,
             carpeta: matches!(accion, Accion::Carpeta(_) | Accion::Servicio(_)),
         }
     }
@@ -512,6 +535,10 @@ impl Launcher {
                 vec![generico.as_deref().unwrap_or(""), &categorias, &ejecutable];
             campos.extend(palabras.iter().map(String::as_str));
             let entrada = Entrada::new(&id, &nombre, &campos);
+            i.clases.borrow_mut().insert(
+                id.to_string(),
+                aplicacion::clases(&id, d.startup_wm_class().as_deref()),
+            );
             self.agregar(
                 &mut c,
                 entrada,
@@ -933,9 +960,14 @@ impl Launcher {
         let c = self.catalogo(i.modo.get()).borrow();
         let filas = visibles
             .iter()
-            .filter_map(|&v| c.filas.get(v))
-            .map(|f| {
+            .filter_map(|&v| c.filas.get(v).zip(c.acciones.get(v)))
+            .map(|(f, accion)| {
                 let mut f = f.clone();
+                if let Accion::App(id) = accion {
+                    f.abierta = i.clases.borrow().get(id).is_some_and(|clases| {
+                        aplicacion::ventana_de(clases, &i.ventanas.borrow()).is_some()
+                    });
+                }
                 if !consulta.is_empty() {
                     f.resaltes = busqueda::resaltar(&f.nombre, consulta);
                     f.resaltes_generico = f
