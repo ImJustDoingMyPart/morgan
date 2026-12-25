@@ -411,9 +411,10 @@ mod tests {
                 e.foto = crate::sistema::tomar();
                 e.aplicar(Cambio::Elegir {
                     usuarios: vec!["roberto".into(), "ana".into(), "lucía".into()],
-                    sesiones: vec!["Umbriel".into(), "Hyprland".into()],
+                    sesiones: vec!["Umbriel".into(), "Hyprland (uwsm-managed)".into()],
                     u: 0,
-                    s: 0,
+                    // Con `MORGAN_LOCK_SESION=1`, la del nombre largo.
+                    s: std::env::var("MORGAN_LOCK_SESION").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
                 });
                 // `canje`: la fila de «ana» tocada hace `MORGAN_LOCK_CANJE_MS` ms (200 por defecto:
                 // la cabecera nueva está subiendo).

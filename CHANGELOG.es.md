@@ -8,6 +8,8 @@ Corregido: en las pantallas de bloqueo y de inicio de sesión, una fecha larga s
 
 Corregido: en las mismas pantallas, algunos íconos quedaban corridos unos píxeles del centro de su caja, sobre todo el de la sesión.
 
+Corregido: en la pantalla de inicio de sesión, el nombre largo de una sesión se encimaba con la flecha de la derecha. Ahora se corta con «…».
+
 El campo de la clave se puede corregir en cualquier lugar, no solo al final, en las pantallas de bloqueo y de inicio de sesión: las flechas, Inicio y Fin mueven el cursor, un click lo ubica y Suprimir borra el carácter siguiente. Funciona con la clave oculta o a la vista.
 
 ## 0.4.0 · 2026-12-22

@@ -911,21 +911,22 @@ fn tarjeta(tz: &mut Trazo, e: &Estado, c: &Cuenta, mes: &Mes, pieza: Pieza, caja
                 }
                 None => (String::new(), 0.0, 1.0),
             };
+            let flecha = Caja {
+                x: f.der() - 8.0 - bento::ICONO_CAJA,
+                ..ico
+            };
+            // Un nombre largo se corta antes de la flecha.
+            let x = ico.der() + 12.0;
+            let nombre = tz.recortar_a(&nombre, bento::T_CUERPO, flecha.x - x);
             tz.texto(
                 &nombre,
                 bento::T_CUERPO,
                 400.0,
                 con_alfa(&p.on_surface, alfa),
-                f.x + 8.0 + bento::ICONO_CAJA + 12.0 + sdx,
+                x + sdx,
                 f.y + f.h / 2.0,
                 0.0,
             );
-            let flecha = Caja {
-                x: f.der() - 8.0 - bento::ICONO_CAJA,
-                y: ico.y,
-                w: bento::ICONO_CAJA,
-                h: bento::ICONO_CAJA,
-            };
             tz.icono(G_FLECHA, p.on_surface_variant, flecha);
         }
         Pieza::Energia => {
