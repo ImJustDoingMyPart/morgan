@@ -42,6 +42,26 @@ pub fn de_clase(clase: &str) -> Option<gio_unix::DesktopAppInfo> {
     })
 }
 
+/// Las que son de una sola ventana y no lo declaran en su `.desktop`.
+const SIN_DECLARAR: &[&str] = &["steam.desktop"];
+
+/// Volver a lanzarla no abre otra ventana: conviene ir a la que hay.
+pub fn de_una_ventana(id: &str, d: &gio_unix::DesktopAppInfo) -> bool {
+    SIN_DECLARAR.contains(&id) || d.boolean("SingleMainWindow") || d.boolean("X-GNOME-SingleWindow")
+}
+
+/// La ventana a la que ir: de las de la app, la que tuvo el foco último.
+pub fn ventana_de<'a>(
+    clases: &[String],
+    ventanas: &'a [crate::compositor::Cliente],
+) -> Option<&'a str> {
+    ventanas
+        .iter()
+        .filter(|v| clases.iter().any(|c| c.eq_ignore_ascii_case(&v.clase)))
+        .min_by_key(|v| v.historia)
+        .map(|v| v.id.as_str())
+}
+
 /// Un programa auxiliar, no una app: su `.desktop` está escondido de los menús y no tiene
 /// categorías (el selector de archivos del portal, el pedido de contraseña de gcr, kwalletd,
 /// zenity). Uno escondido con categorías (imv, que no se abre sin un archivo) sigue siendo una app.
@@ -112,6 +132,34 @@ mod tests {
         assert!(es_auxiliar(&desktop("NoDisplay=true\nCategories=;\n")));
         assert!(!es_auxiliar(&desktop("NoDisplay=true\nCategories=Graphics;Viewer;\n")));
         assert!(!es_auxiliar(&desktop("")));
+    }
+
+    #[test]
+    fn de_una_sola_ventana() {
+        let comun = desktop("");
+        assert!(!de_una_ventana("kitty.desktop", &comun));
+        assert!(de_una_ventana("steam.desktop", &comun));
+        assert!(de_una_ventana("x.desktop", &desktop("SingleMainWindow=true\n")));
+        assert!(de_una_ventana("x.desktop", &desktop("X-GNOME-SingleWindow=true\n")));
+    }
+
+    #[test]
+    fn va_a_la_ultima_usada_de_la_app() {
+        let v = |id: &str, clase: &str, historia: i32| crate::compositor::Cliente {
+            id: id.into(),
+            clase: clase.into(),
+            titulo: String::new(),
+            ws: 1,
+            rect: Default::default(),
+            salida: String::new(),
+            historia,
+            juego: false,
+            pid: None,
+            inhibe: false,
+        };
+        let abiertas = [v("1", "steam_app_730", 0), v("2", "Steam", 3), v("3", "steam", 1)];
+        assert_eq!(ventana_de(&["steam".into()], &abiertas), Some("3"));
+        assert_eq!(ventana_de(&["heroic".into()], &abiertas), None);
     }
 
     #[test]

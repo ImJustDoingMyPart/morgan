@@ -21,7 +21,9 @@ use morgan_ipc::ModoLauncher as Modo;
 use morgan_motor::vello::peniko::ImageData;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
+use crate::aplicacion;
 use crate::centro::Centro;
+use crate::compositor::Compositor;
 use crate::centro::hilo::Orden;
 use crate::centro::vista::{
     EventoLauncher, FilaLauncher, IconoFila, ListaLauncher, TipoFila, Turno,
@@ -73,6 +75,7 @@ struct Inner {
     ciudades: RefCell<Catalogo>,
     calendario: RefCell<Catalogo>,
     agenda: crate::agenda::Agenda,
+    compositor: Compositor,
     al_menu: RefCell<Option<AlMenu>>,
     visibles: RefCell<Vec<usize>>,
     uso_apps: RefCell<Uso>,
@@ -185,7 +188,11 @@ enum Icono<'a> {
 }
 
 impl Launcher {
-    pub fn new(centro: &Centro, agenda: &crate::agenda::Agenda) -> Self {
+    pub fn new(
+        centro: &Centro,
+        agenda: &crate::agenda::Agenda,
+        compositor: Compositor,
+    ) -> Self {
         let estado = crate::notificaciones::dir_from(|k| std::env::var_os(k));
         let archivo = |n: &str| estado.as_ref().map(|d| d.join(n));
         let uso_apps = Uso {
@@ -209,6 +216,7 @@ impl Launcher {
             ciudades: RefCell::default(),
             calendario: RefCell::default(),
             agenda: agenda.clone(),
+            compositor,
             al_menu: RefCell::default(),
             visibles: RefCell::default(),
             uso_apps: RefCell::new(uso_apps),
@@ -993,6 +1001,26 @@ impl Launcher {
         self.ejecutar(accion);
     }
 
+    /// La que es de una sola ventana y ya la tiene abierta se enfoca; el resto se lanza.
+    fn abrir_app(&self, id: String) {
+        let unica = gio_unix::DesktopAppInfo::new(&id)
+            .filter(|d| aplicacion::de_una_ventana(&id, d))
+            .map(|d| aplicacion::clases(&id, d.startup_wm_class().as_deref()));
+        let Some(clases) = unica else {
+            return comando::lanzar_app(&id, &[]);
+        };
+        let compositor = self.inner.compositor.clone();
+        glib::MainContext::default().spawn_local(async move {
+            // Primero el compositor devuelve el foco al cerrarse el launcher.
+            glib::timeout_future(DEVOLVER_FOCO).await;
+            let ventanas = compositor.clientes().await.unwrap_or_default();
+            match aplicacion::ventana_de(&clases, &ventanas) {
+                Some(v) => compositor.enfocar(v, false).await,
+                None => comando::lanzar_app(&id, &[]),
+            }
+        });
+    }
+
     fn ejecutar(&self, accion: Accion) {
         let i = &self.inner;
         match accion {
@@ -1015,8 +1043,8 @@ impl Launcher {
         self.cerrar();
         match accion {
             Accion::App(id) => {
-                comando::lanzar_app(&id, &[]);
                 i.uso_apps.borrow_mut().sumar(&id);
+                self.abrir_app(id);
             }
             // Se escribe en la ventana que tenía el foco.
             Accion::Simbolo(s) => {

@@ -290,7 +290,7 @@ fn main() -> ExitCode {
             luz: luz.clone(),
             brillo,
             centro: centro.clone(),
-            launcher: Launcher::new(&centro, &agenda),
+            launcher: Launcher::new(&centro, &agenda, compositor.clone()),
             fondos: fondos.clone(),
             ventanas: ventanas.clone(),
             menu: Menu::new(
