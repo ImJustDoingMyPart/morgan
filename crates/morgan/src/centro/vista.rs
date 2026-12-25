@@ -340,7 +340,8 @@ pub struct ListaLauncher {
 pub enum EventoLauncher {
     /// Lo escrito, con su turno.
     Texto(Turno, String),
-    Elegido { version: u64, indice: usize },
+    /// `nueva`: con Shift, una ventana nueva aunque la app ya tenga una.
+    Elegido { version: u64, indice: usize, nueva: bool },
     SalirCarpeta,
     /// Lo cerró el launcher mismo; con Escape (que desde el menú vuelve a él) o no.
     Cerrado { escape: bool },

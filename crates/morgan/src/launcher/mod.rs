@@ -375,9 +375,9 @@ impl Launcher {
                 i.texto.replace(s);
                 self.filtrar();
             }
-            EventoLauncher::Elegido { version, indice } => {
+            EventoLauncher::Elegido { version, indice, nueva } => {
                 if i.abierto.get() && version == i.version.get() {
-                    self.elegir(indice);
+                    self.elegir(indice, nueva);
                 }
             }
             EventoLauncher::SalirCarpeta => {
@@ -986,7 +986,7 @@ impl Launcher {
         self.pintar(visibles, "", posicion.unwrap_or(0));
     }
 
-    fn elegir(&self, posicion: usize) {
+    fn elegir(&self, posicion: usize, nueva: bool) {
         let i = &self.inner;
         let modo = i.modo.get();
         let Some(accion) = i
@@ -998,17 +998,18 @@ impl Launcher {
         else {
             return;
         };
-        self.ejecutar(accion);
+        self.ejecutar(accion, nueva);
     }
 
-    /// La que es de una sola ventana y ya la tiene abierta se enfoca; el resto se lanza.
-    fn abrir_app(&self, id: String) {
-        let unica = gio_unix::DesktopAppInfo::new(&id)
-            .filter(|d| aplicacion::de_una_ventana(&id, d))
-            .map(|d| aplicacion::clases(&id, d.startup_wm_class().as_deref()));
-        let Some(clases) = unica else {
+    /// La que ya tiene ventana se enfoca y la que no, se lanza. `nueva`: otra ventana siempre.
+    fn abrir_app(&self, id: String, nueva: bool) {
+        if nueva {
+            return comando::lanzar_app_nueva(&id);
+        }
+        let Some(d) = gio_unix::DesktopAppInfo::new(&id) else {
             return comando::lanzar_app(&id, &[]);
         };
+        let clases = aplicacion::clases(&id, d.startup_wm_class().as_deref());
         let compositor = self.inner.compositor.clone();
         glib::MainContext::default().spawn_local(async move {
             // Primero el compositor devuelve el foco al cerrarse el launcher.
@@ -1021,7 +1022,7 @@ impl Launcher {
         });
     }
 
-    fn ejecutar(&self, accion: Accion) {
+    fn ejecutar(&self, accion: Accion, nueva: bool) {
         let i = &self.inner;
         match accion {
             // Quedan abiertos: se prueba, o se abre la carpeta.
@@ -1044,7 +1045,7 @@ impl Launcher {
         match accion {
             Accion::App(id) => {
                 i.uso_apps.borrow_mut().sumar(&id);
-                self.abrir_app(id);
+                self.abrir_app(id, nueva);
             }
             // Se escribe en la ventana que tenía el foco.
             Accion::Simbolo(s) => {

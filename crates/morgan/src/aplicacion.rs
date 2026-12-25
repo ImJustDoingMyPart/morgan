@@ -42,14 +42,6 @@ pub fn de_clase(clase: &str) -> Option<gio_unix::DesktopAppInfo> {
     })
 }
 
-/// Las que son de una sola ventana y no lo declaran en su `.desktop`.
-const SIN_DECLARAR: &[&str] = &["steam.desktop"];
-
-/// Volver a lanzarla no abre otra ventana: conviene ir a la que hay.
-pub fn de_una_ventana(id: &str, d: &gio_unix::DesktopAppInfo) -> bool {
-    SIN_DECLARAR.contains(&id) || d.boolean("SingleMainWindow") || d.boolean("X-GNOME-SingleWindow")
-}
-
 /// La ventana a la que ir: de las de la app, la que tuvo el foco último.
 pub fn ventana_de<'a>(
     clases: &[String],
@@ -132,15 +124,6 @@ mod tests {
         assert!(es_auxiliar(&desktop("NoDisplay=true\nCategories=;\n")));
         assert!(!es_auxiliar(&desktop("NoDisplay=true\nCategories=Graphics;Viewer;\n")));
         assert!(!es_auxiliar(&desktop("")));
-    }
-
-    #[test]
-    fn de_una_sola_ventana() {
-        let comun = desktop("");
-        assert!(!de_una_ventana("kitty.desktop", &comun));
-        assert!(de_una_ventana("steam.desktop", &comun));
-        assert!(de_una_ventana("x.desktop", &desktop("SingleMainWindow=true\n")));
-        assert!(de_una_ventana("x.desktop", &desktop("X-GNOME-SingleWindow=true\n")));
     }
 
     #[test]

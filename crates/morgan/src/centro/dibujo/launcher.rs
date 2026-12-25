@@ -172,10 +172,12 @@ pub struct LauncherUi {
     dibujado: f64,
     scroll: Recorrido,
     /// Enter antes de que llegue la lista de lo escrito: se elige con ella.
-    pendiente: bool,
+    pendiente: Option<bool>,
+    /// Shift sostenido: con él, una app abre una ventana nueva aunque ya tenga una.
+    pub shift: bool,
     /// La elegida con su destello (y la versión de su lista): se pinta un cuadro y, con el
     /// siguiente, se hace y se cierra.
-    destello: Option<(usize, u64, bool)>,
+    destello: Option<(usize, u64, bool, bool)>,
     puntero: Option<(f64, f64)>,
     apretado: Option<Apretado>,
     trazos: Vec<Trazo>,
@@ -209,7 +211,8 @@ impl LauncherUi {
             recuadro: (0.0, Instant::now()),
             dibujado: 0.0,
             scroll: Recorrido::new(SCROLL),
-            pendiente: false,
+            pendiente: None,
+            shift: false,
             destello: None,
             puntero: None,
             apretado: None,
@@ -223,14 +226,14 @@ impl LauncherUi {
         self.prompt = prompt;
         self.simbolos = simbolos;
         self.destello = None;
-        self.pendiente = false;
+        self.pendiente = None;
         self.apretado = None;
     }
 
     /// Al cerrar: lo que es de una apertura no queda para la próxima.
     pub fn cerrar(&mut self) {
         self.destello = None;
-        self.pendiente = false;
+        self.pendiente = None;
         self.apretado = None;
         self.puntero = None;
         self.entrada = Entrada::default();
@@ -254,9 +257,10 @@ impl LauncherUi {
         self.scroll.poner(0.0);
         self.mostrar_fila(self.elegida, false);
         let mut pedidos = Vec::new();
-        if self.pendiente && self.lista.texto == self.turno {
-            self.pendiente = false;
-            self.elegir(self.elegida, &mut pedidos);
+        if self.lista.texto == self.turno
+            && let Some(nueva) = self.pendiente.take()
+        {
+            self.elegir(self.elegida, nueva, &mut pedidos);
         }
         pedidos
     }
@@ -373,7 +377,7 @@ impl LauncherUi {
         let p = self.paleta;
         let y = i as f64 * PASO_FILA;
         let r = Rect::new(0.0, y, ANCHO_LISTA, y + ALTO_FILA);
-        if self.destello.is_some_and(|(d, _, _)| d == i) {
+        if self.destello.is_some_and(|(d, ..)| d == i) {
             for (color, d) in [(p.tertiary, (1.0, 1.0)), (p.primary, (-1.0, -1.0))] {
                 t.push(Trazo::Brillo {
                     r,
@@ -510,7 +514,7 @@ impl LauncherUi {
         let c = self.contenido();
         let base = tr * Affine::translate((c.x0, c.y0));
         trazo::pintar(s, &self.trazos, base, escala);
-        if let Some((_, _, pintado)) = &mut self.destello {
+        if let Some((.., pintado)) = &mut self.destello {
             *pintado = true;
         }
     }
@@ -529,10 +533,10 @@ impl LauncherUi {
     /// Antes de cada cuadro: el destello ya se vio, así que se hace y se cierra.
     pub fn al_cuadro(&mut self) -> Vec<EventoLauncher> {
         match self.destello {
-            Some((indice, version, true)) => {
+            Some((indice, version, nueva, true)) => {
                 self.destello = None;
                 vec![
-                    EventoLauncher::Elegido { version, indice },
+                    EventoLauncher::Elegido { version, indice, nueva },
                     EventoLauncher::Cerrado { escape: false },
                 ]
             }
@@ -602,7 +606,7 @@ impl LauncherUi {
         self.scroll.poner(v);
     }
 
-    fn elegir(&mut self, i: usize, pedidos: &mut Vec<Pedido>) {
+    fn elegir(&mut self, i: usize, nueva: bool, pedidos: &mut Vec<Pedido>) {
         let Some(f) = self.lista.filas.get(i) else {
             return;
         };
@@ -611,9 +615,10 @@ impl LauncherUi {
             TipoFila::Queda => pedidos.push(Pedido::Gtk(EventoLauncher::Elegido {
                 version: self.lista.version,
                 indice: i,
+                nueva,
             })),
             // Un cuadro con el destello y, con el siguiente, se hace y se cierra.
-            TipoFila::Cierra => self.destello = Some((i, self.lista.version, false)),
+            TipoFila::Cierra => self.destello = Some((i, self.lista.version, nueva, false)),
         }
     }
 
@@ -644,15 +649,16 @@ impl LauncherUi {
                     pedidos.push(gtk(EventoLauncher::Elegido {
                         version: self.lista.version,
                         indice: self.elegida,
+                        nueva: false,
                     }));
                 }
             }
             Keysym::Return | Keysym::KP_Enter | Keysym::ISO_Enter => {
                 // Enter sin coincidencias no hace nada; antes de la lista de lo escrito, espera.
                 if self.lista.texto != self.turno {
-                    self.pendiente = true;
+                    self.pendiente = Some(self.shift);
                 } else {
-                    self.elegir(self.elegida, &mut pedidos);
+                    self.elegir(self.elegida, self.shift, &mut pedidos);
                 }
             }
             Keysym::Down | Keysym::Tab => self.mover(1),
@@ -703,7 +709,7 @@ impl LauncherUi {
     /// Lo escrito cambió: otro turno, y un Enter que esperaba la lista de antes se olvida.
     fn cambio(&mut self) -> Pedido {
         self.turno.1 += 1;
-        self.pendiente = false;
+        self.pendiente = None;
         Pedido::Gtk(EventoLauncher::Texto(
             self.turno,
             self.entrada.texto.clone(),
@@ -794,7 +800,7 @@ impl LauncherUi {
             }
             Some(Apretado::Fila(i)) if izquierdo && self.fila_en(x, y) == Some(i) => {
                 self.mover_a(i, Paso::Deslizar);
-                self.elegir(i, &mut pedidos);
+                self.elegir(i, self.shift, &mut pedidos);
             }
             _ => {}
         }

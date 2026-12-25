@@ -115,6 +115,38 @@ pub fn con_uwsm() -> bool {
     })
 }
 
+/// Otra ventana. A una app `DBusActivatable` no se le corre el `Exec` al lanzarla: se le
+/// manda «activate», y la que ya está abierta puede no abrir nada (Nautilus).
+pub fn lanzar_app_nueva(id: &str) {
+    let exec = gio_unix::DesktopAppInfo::new(id)
+        .filter(|d| d.boolean("DBusActivatable"))
+        .and_then(|d| d.string("Exec"))
+        .and_then(|e| argumentos_de_exec(&e));
+    let Some(exec) = exec else {
+        return lanzar_app(id, &[]);
+    };
+    let prefijo: &[&str] = if con_uwsm() {
+        &["uwsm", "app", "--"]
+    } else {
+        &["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"]
+    };
+    let mut args = prefijo.to_vec();
+    args.extend(exec.iter().map(String::as_str));
+    lanzar(&args);
+}
+
+/// La línea `Exec` en argumentos, sin los códigos de campo (`%U`, `%f`…).
+fn argumentos_de_exec(exec: &str) -> Option<Vec<String>> {
+    let partes = glib::shell_parse_argv(exec).ok()?;
+    let v: Vec<String> = partes
+        .iter()
+        .filter_map(|a| a.to_str())
+        .filter(|a| !(a.len() == 2 && a.starts_with('%')))
+        .map(str::to_owned)
+        .collect();
+    (!v.is_empty()).then_some(v)
+}
+
 /// Fuera del cgroup de `morgan.service`: lanzada como hija moriría con un reinicio de morgan.
 /// Con uwsm, `uwsm app`; si no, un scope propio de systemd con `gio launch`.
 pub fn lanzar_app(id: &str, archivos: &[&str]) {
@@ -290,5 +322,17 @@ mod tests {
                 .is_err_and(|e| e.starts_with("morgan-no-existe: "))
         );
         assert_eq!(r[4], Ok("".into()));
+    }
+}
+
+#[cfg(test)]
+mod pruebas_de_exec {
+    #[test]
+    fn exec_sin_codigos_de_campo() {
+        assert_eq!(
+            super::argumentos_de_exec("nautilus --new-window %U").unwrap(),
+            ["nautilus", "--new-window"]
+        );
+        assert_eq!(super::argumentos_de_exec("%U"), None);
     }
 }

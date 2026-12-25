@@ -1632,6 +1632,7 @@ impl Hilo {
     fn puntero_launcher(&mut self, e: &PointerEvent) {
         let (x, y) = e.position;
         let ui = &mut self.launcher_ui;
+        ui.shift = self.mods.shift;
         let pedidos = match e.kind {
             PointerEventKind::Enter { serial } => {
                 self.serial_puntero = serial;
@@ -1924,6 +1925,7 @@ impl Hilo {
             return;
         }
         if self.launcher.is_some() {
+            self.launcher_ui.shift = self.mods.shift;
             let pedidos = self
                 .launcher_ui
                 .tecla(ev.keysym, ev.utf8.as_deref(), self.mods.ctrl);
