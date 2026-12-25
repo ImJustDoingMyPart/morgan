@@ -321,7 +321,7 @@ impl Dispatch<wl_callback::WlCallback, u32> for Pintor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::escena::MS;
+    use crate::escena::{Campo, MS};
 
     #[test]
     fn el_latido_falla_si_el_hilo_no_contesta() {
@@ -360,10 +360,10 @@ mod tests {
         let t = 10_000 * MS;
         // Con MORGAN_LOCK_ESCENA: `escribe`, `larga` y `larga1` (40 y 41 caracteres), `fallo`, `revela`, `revela_larga`, `verifica`, `acierto`, `datos` (la foto completa) o `greeter` (varias cuentas).
         match std::env::var("MORGAN_LOCK_ESCENA").as_deref() {
-            Ok("escribe") => e.aplicar(Cambio::Agregar { n: 7, t: t - 3_000 * MS }),
+            Ok("escribe") => e.aplicar(Cambio::Agregar { campo: Campo::al_final(7), t: t - 3_000 * MS }),
             Ok("larga") | Ok("larga1") => {
                 let n = if std::env::var("MORGAN_LOCK_ESCENA").as_deref() == Ok("larga") { 40 } else { 41 };
-                e.aplicar(Cambio::Agregar { n, t: t - 3_000 * MS })
+                e.aplicar(Cambio::Agregar { campo: crate::tarjetas::campo(0, n, n, false, false), t: t - 3_000 * MS })
             }
             Ok("revela") | Ok("revela_larga") => {
                 let clave = if std::env::var("MORGAN_LOCK_ESCENA").as_deref() == Ok("revela") {
@@ -371,14 +371,19 @@ mod tests {
                 } else {
                     "correcta-caballo-bateria-7-grapa_2026!*"
                 };
-                e.aplicar(Cambio::Agregar { n: clave.chars().count(), t: t - 3_000 * MS });
+                // Con `MORGAN_LOCK_CURSOR=N`, el cursor después del carácter N.
+                let n = clave.chars().count();
+                let pos = std::env::var("MORGAN_LOCK_CURSOR").ok().and_then(|v| v.parse().ok()).unwrap_or(n);
+                let al_final = crate::tarjetas::campo(0, n, n, false, true).primero;
+                let campo = crate::tarjetas::campo(al_final, pos, n, false, true);
+                e.aplicar(Cambio::Agregar { campo, t: t - 3_000 * MS });
                 e.aplicar(Cambio::Ojo { si: true, t: t - 3_000 * MS });
                 e.texto = Some(crate::clave::Secreto::new(clave.into()));
             }
             Ok("verifica") => e.aplicar(Cambio::Verificando { t: t - 300 * MS }),
             Ok("acierto") => e.aplicar(Cambio::Acierto { t: t - 190 * MS }),
             Ok("fallo") => {
-                e.aplicar(Cambio::Agregar { n: 9, t: t - 3_000 * MS });
+                e.aplicar(Cambio::Agregar { campo: Campo::al_final(9), t: t - 3_000 * MS });
                 e.aplicar(Cambio::Mayus { si: true, t });
                 e.aplicar(Cambio::Fallo { n: 1, t: t - 200 * MS });
             }

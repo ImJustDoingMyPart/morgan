@@ -78,12 +78,16 @@ impl Tramo<[Color; 2]> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cambio {
     Agregar {
-        n: usize,
+        campo: Campo,
         t: i64,
     },
     Quitar {
-        n: usize,
-        todo: bool,
+        campo: Campo,
+        t: i64,
+    },
+    /// Se movió el cursor, o cambió el lugar que hay para la clave.
+    Cursor {
+        campo: Campo,
         t: i64,
     },
     /// El campo se vació por el envío, no por un borrado.
@@ -225,6 +229,23 @@ fn curva_sale(f: f32) -> f32 {
     bezier(0.33, 1.0, 0.68, 1.0, f)
 }
 
+/// El campo de la clave como se dibuja: cuántos caracteres hay, dónde está el cursor y cuál es
+/// el primero que se ve (una clave larga se corre, `tarjetas::ventana`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Campo {
+    pub n: usize,
+    pub pos: usize,
+    pub primero: usize,
+}
+
+impl Campo {
+    /// Con el cursor al final y todo a la vista.
+    #[cfg(test)]
+    pub fn al_final(n: usize) -> Self {
+        Campo { n, pos: n, primero: 0 }
+    }
+}
+
 pub struct Estado {
     /// La de lo que va sobre el fondo de pantalla (reloj, fecha, rótulos): siempre de noche.
     pub paleta: Paleta,
@@ -236,7 +257,7 @@ pub struct Estado {
     pub t_modo: i64,
     pub t_fallo: i64,
     pub t_acierto: i64,
-    pub n: usize,
+    pub campo: Campo,
     /// Cuándo entró el último carácter, y la última vez que pasó algo (para el cursor).
     pub t_agregado: i64,
     pub t_actividad: i64,
@@ -285,7 +306,7 @@ impl Estado {
             t_modo: 0,
             t_fallo: i64::MIN / 2,
             t_acierto: i64::MIN / 2,
-            n: 0,
+            campo: Campo::default(),
             t_agregado: i64::MIN / 2,
             t_actividad: 0,
             hover: None,
@@ -384,20 +405,23 @@ impl Estado {
 
     pub fn aplicar(&mut self, c: Cambio) {
         match c {
-            Cambio::Agregar { n, t } => {
-                self.n = n;
+            Cambio::Agregar { campo, t } => {
+                self.campo = campo;
                 self.t_agregado = t;
                 self.t_actividad = t;
                 if matches!(self.modo, Modo::Fallo(_)) {
                     self.cambiar(Modo::Normal, t);
                 }
             }
-            Cambio::Quitar { n, t, .. } => {
-                self.n = n;
+            Cambio::Quitar { campo, t } | Cambio::Cursor { campo, t } => {
+                self.campo = campo;
+                // El salto de entrada es del carácter recién escrito, no del que quedó antes
+                // del cursor.
+                self.t_agregado = i64::MIN / 2;
                 self.t_actividad = t;
             }
             Cambio::Vaciar { t } => {
-                self.n = 0;
+                self.campo = Campo::default();
                 self.t_actividad = t;
             }
             Cambio::Normal { t } => self.cambiar(Modo::Normal, t),
@@ -509,11 +533,12 @@ impl Estado {
     }
 
     /// Cuánto se ve el cursor: late (un ciclo de 1,1 s) mientras pasa algo y se queda fijo
-    /// después de `CURSOR_ACTIVO_MS`, con un fundido para que no salte.
+    /// después de `CURSOR_ACTIVO_MS`, con un fundido para que no salte. El latido arranca
+    /// encendido en cada acción: al moverlo se ve enseguida dónde quedó.
     pub fn cursor_alfa(&self, t: i64) -> f32 {
         let quieto = seg(t - self.t_actividad) * 1000.0 / CURSOR_ACTIVO_MS as f32;
         let fijo = acotar((quieto - 0.9) / 0.1, 0.0, 1.0);
-        let latido = 0.5 + 0.5 * (seg(t) * std::f32::consts::TAU / 1.1).cos();
+        let latido = 0.5 + 0.5 * (seg(t - self.t_actividad) * std::f32::consts::TAU / 1.1).cos();
         latido + (1.0 - latido) * fijo
     }
 
@@ -581,7 +606,7 @@ mod tests {
         e.t_entrada = Some(0);
         let t = 30_000 * MS;
         assert!(!e.animando(t));
-        e.aplicar(Cambio::Agregar { n: 1, t });
+        e.aplicar(Cambio::Agregar { campo: Campo::al_final(1), t });
         assert!(e.animando(t + 1_000 * MS), "el cursor late mientras pasa algo");
         assert!(!e.animando(t + (CURSOR_ACTIVO_MS + 1_000) * MS), "y después queda fijo");
     }
@@ -712,7 +737,7 @@ mod tests {
         let mut e = estado();
         e.aplicar(Cambio::Fallo { n: 1, t: 0 });
         assert_eq!(e.rojo.a, 1.0);
-        e.aplicar(Cambio::Agregar { n: 1, t: 10 });
+        e.aplicar(Cambio::Agregar { campo: Campo::al_final(1), t: 10 });
         assert_eq!(e.modo, Modo::Normal);
         assert_eq!(e.rojo.a, 0.0);
     }

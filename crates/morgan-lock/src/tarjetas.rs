@@ -18,7 +18,7 @@ use crate::bento::{self, Caja, Pieza};
 use crate::clave::Clase;
 use crate::dibujo;
 use crate::escena::{
-    BLANCO, Color, DESTELLO_MS, Estado, MS, Modo, PUNTO_MS, Paleta, RELOJ_MS, acotar, con_alfa, mezclar, seg,
+    BLANCO, Campo, Color, DESTELLO_MS, Estado, MS, Modo, PUNTO_MS, Paleta, RELOJ_MS, acotar, con_alfa, mezclar, seg,
 };
 use morgan_motor::curva::ease_out;
 use crate::perfil;
@@ -57,6 +57,10 @@ const PASO_PUNTO: f32 = 18.0;
 /// El cursor de la clave.
 const CURSOR_ANCHO: f32 = 3.0;
 const CURSOR_ALTO: f32 = 24.0;
+/// Lo que avanza cada carácter a la vista.
+const PASO_LETRA: f32 = 11.0;
+/// Dónde empieza la clave desde el borde izquierdo de su caja: margen, candado y separación.
+const CLAVE_X: f32 = 8.0 + bento::ICONO_CAJA + 16.0;
 /// Lo que sube la cuenta al acertar y lo que dura un ciclo de respiración al verificar (s).
 const ACIERTO_SUBE: f32 = 8.0;
 const VERIFICA_CICLO: f32 = 1.2;
@@ -72,6 +76,8 @@ pub enum Toque {
     Energia(Accion),
     /// El ojo de la caja de la clave: muestra u oculta lo escrito.
     Ojo,
+    /// La caja de la clave: lleva el cursor ahí (`posicion`).
+    Clave,
     /// Un botón del reproductor (solo en el bloqueo).
     Repro(Boton),
 }
@@ -133,15 +139,62 @@ impl Accion {
     }
 }
 
-/// Qué hay en `(x, y)` (píxeles lógicos de la salida, de `ancho` × `alto`), con la misma
-/// disposición que `pintar`. `otras` es `Some` en el greeter (cuántas cuentas hay debajo de la
-/// de arriba) y `None` en el bloqueo.
-pub fn toque(
+fn paso(ver: bool) -> f32 {
+    if ver { PASO_LETRA } else { PASO_PUNTO }
+}
+
+/// Cuántos caracteres entran entre `CLAVE_X` y `der` (desde el borde izquierdo de la caja).
+fn caben(der: f32, ver: bool) -> usize {
+    ((der - CLAVE_X - 4.0 - CURSOR_ANCHO) / paso(ver)).floor().max(0.0) as usize
+}
+
+/// Hasta dónde llega la clave: el ojo y, con Bloq Mayús, su aviso.
+fn borde_clave(mayus: bool) -> f32 {
+    let caja = bento::ANCHO_COL - 2.0 * bento::RELLENO;
+    let avisos = if mayus { bento::ICONO_CAJA } else { 0.0 };
+    caja - 8.0 - bento::ICONO_CAJA - 4.0 - avisos
+}
+
+/// El primer carácter que se ve: la clave se corre lo justo para que el cursor no salga de la
+/// caja, y no deja lugar vacío a la derecha si hay algo escondido a la izquierda.
+fn ventana(primero: usize, pos: usize, n: usize, caben: usize) -> usize {
+    primero
+        .min(n.saturating_sub(caben))
+        .clamp(pos.saturating_sub(caben), pos)
+}
+
+/// El campo con `n` caracteres y el cursor en `pos`, corrido desde donde estaba (`primero`).
+/// `ver` es el ojo abierto.
+pub fn campo(primero: usize, pos: usize, n: usize, mayus: bool, ver: bool) -> Campo {
+    let primero = ventana(primero, pos, n, caben(borde_clave(mayus), ver));
+    Campo { n, pos, primero }
+}
+
+/// El lugar del cursor más cercano a `x` (píxeles lógicos de la salida).
+pub fn posicion(
+    tam: (f32, f32),
+    otras: Option<usize>,
+    foto: &Foto,
+    x: f32,
+    c: Campo,
+    (mayus, ver): (bool, bool),
+) -> Option<usize> {
+    let (factor, cajas) = cajas(tam, otras, foto);
+    let (_, cuenta) = cajas
+        .into_iter()
+        .find(|(p, _)| matches!(p, Pieza::Cuenta { .. }))?;
+    let dx = x / factor - bento::clave(cuenta).x - CLAVE_X;
+    let i = (dx / paso(ver)).round().max(0.0) as usize;
+    Some((c.primero + i.min(caben(borde_clave(mayus), ver))).min(c.n))
+}
+
+/// Las tarjetas que se ven y dónde cae cada una, en la escala de `bento`, y su factor. `otras`
+/// es `Some` en el greeter (cuántas cuentas hay debajo de la de arriba) y `None` en el bloqueo.
+fn cajas(
     (ancho, alto): (f32, f32),
     otras: Option<usize>,
     foto: &Foto,
-    (x, y): (f32, f32),
-) -> Option<Toque> {
+) -> (f32, Vec<(Pieza, Caja)>) {
     let semanas = Mes::ahora().semanas();
     let todas = match otras {
         Some(o) => bento::greeter(semanas, o.min(255) as u8, filas_estado(foto)),
@@ -152,16 +205,32 @@ pub fn toque(
             filas_avisos(foto),
         ),
     };
-    let otras = otras.unwrap_or(0);
     let cols = columnas(todas, foto);
     let factor = bento::factor(ancho, alto);
+    let v = bento::colocar(&cols, ancho / factor, alto / factor, 1.0);
+    (factor, v.into_iter().collect())
+}
+
+/// Qué hay en `(x, y)` (píxeles lógicos de la salida, de tamaño `tam`), con la misma
+/// disposición que `pintar`. `otras`, como en `cajas`.
+pub fn toque(
+    tam: (f32, f32),
+    otras: Option<usize>,
+    foto: &Foto,
+    (x, y): (f32, f32),
+) -> Option<Toque> {
+    let (factor, cajas) = cajas(tam, otras, foto);
+    let otras = otras.unwrap_or(0);
     let (x, y) = (x / factor, y / factor);
     let dentro = |c: Caja| (c.x..c.der()).contains(&x) && (c.y..c.abajo()).contains(&y);
-    for (pieza, caja) in bento::colocar(&cols, ancho / factor, alto / factor, 1.0) {
+    for (pieza, caja) in cajas {
         match pieza {
             Pieza::Cuenta { .. } => {
                 if dentro(zona_ojo(bento::clave(caja))) {
                     return Some(Toque::Ojo);
+                }
+                if dentro(bento::clave(caja)) {
+                    return Some(Toque::Clave);
                 }
                 if let Some(i) = (0..otras).find(|&i| dentro(bento::otra(caja, i))) {
                     return Some(Toque::Cuenta(i));
@@ -1159,7 +1228,7 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
 
     let rojo = e.rojo.valor(t);
     let centro = f.y + f.h / 2.0;
-    let inicio = ico.x + bento::ICONO_CAJA + 12.0;
+    let origen = f.x + dx + CLAVE_X;
     // Los avisos van adentro de la caja, a la izquierda del ojo; los puntos usan lo que sobra.
     let mut der = ojo.x - 4.0;
     if e.mayus {
@@ -1182,66 +1251,51 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
         .as_ref()
         .filter(|_| e.ojo)
         .map(|s| String::from_utf8_lossy(s.bytes()).chars().collect::<Vec<_>>())
-        .filter(|v| v.len() == e.n);
-    let fin_puntos = match letras {
-        Some(v) => {
-            let paso = tz.ancho_de("0", bento::T_CUERPO, 500.0);
-            let caben = (((der - inicio - 8.0 - CURSOR_ANCHO) / paso).floor().max(0.0)) as usize;
-            let visibles = v.len().min(caben);
-            // Lo que no cabe se va por la izquierda: quedan los últimos.
-            let primero = v.len() - visibles;
-            for (i, c) in v[primero..].iter().enumerate() {
-                let base = match Clase::de(*c) {
-                    Clase::Letra => p.on_surface,
-                    Clase::Numero => con_matiz(&p.primary, MATIZ_NUMERO),
-                    Clase::Simbolo => con_matiz(&p.primary, MATIZ_SIMBOLO),
-                };
-                let mut color = mezclar(&base, &p.error, rojo);
-                if primero + i + 1 == v.len() {
-                    let f = acotar(seg(t - e.t_agregado) / seg(PUNTO_MS * MS), 0.0, 1.0);
-                    color = con_alfa(&color, ease_out(f));
-                }
-                let x = inicio + 4.0 + i as f32 * paso;
-                tz.texto(&c.to_string(), bento::T_CUERPO, 500.0, color, x, centro, 0.0);
-            }
-            inicio + visibles as f32 * paso
+        .filter(|v| v.len() == e.campo.n);
+    // Lo que no cabe se va por los costados (`ventana`); el aviso del fallo tapa el final.
+    let Campo { n, pos, primero } = e.campo;
+    let paso = paso(letras.is_some());
+    let fin = n.min(primero + caben(der - f.x - dx, letras.is_some()));
+    for i in primero..fin {
+        let base = match &letras {
+            Some(v) => match Clase::de(v[i]) {
+                Clase::Letra => p.on_surface,
+                Clase::Numero => con_matiz(&p.primary, MATIZ_NUMERO),
+                Clase::Simbolo => con_matiz(&p.primary, MATIZ_SIMBOLO),
+            },
+            None => match TINTES[i % TINTES.len()] {
+                None => p.on_surface,
+                Some(0) => mezclar(&p.on_surface, &p.primary, 0.6),
+                Some(_) => mezclar(&p.on_surface, &p.tertiary, 0.6),
+            },
+        };
+        let mut color = mezclar(&base, &p.error, rojo);
+        let mut radio = PUNTO;
+        // El último en entrar aparece, y si es un punto crece de 0,6 a 1.
+        if i + 1 == pos {
+            let f = ease_out(acotar(seg(t - e.t_agregado) / seg(PUNTO_MS * MS), 0.0, 1.0));
+            radio *= 0.6 + 0.4 * f;
+            color = con_alfa(&color, f);
         }
-        None => {
-            let caben = (((der - inicio - 8.0 - CURSOR_ANCHO) / PASO_PUNTO)
-                .floor()
-                .max(0.0)) as usize;
-            let puntos = e.n.min(caben);
-            // Lo que no cabe se va por la izquierda: quedan los últimos.
-            let primero = e.n - puntos;
-            for i in 0..puntos {
-                let base = match TINTES[(primero + i) % TINTES.len()] {
-                    None => p.on_surface,
-                    Some(0) => mezclar(&p.on_surface, &p.primary, 0.6),
-                    Some(_) => mezclar(&p.on_surface, &p.tertiary, 0.6),
-                };
-                let mut punto = mezclar(&base, &p.error, rojo);
-                // El último en entrar crece de 0,6 a 1 mientras aparece.
-                let mut radio = PUNTO;
-                if primero + i + 1 == e.n {
-                    let f = acotar(seg(t - e.t_agregado) / seg(PUNTO_MS * MS), 0.0, 1.0);
-                    radio *= 0.6 + 0.4 * ease_out(f);
-                    punto = con_alfa(&punto, ease_out(f));
-                }
-                let x = inicio + 4.0 + PUNTO + i as f32 * PASO_PUNTO;
-                let c0 = Circle::new((x as f64, centro as f64), radio as f64);
-                tz.s.fill(Fill::NonZero, tz.tr(), pincel(&punto), None, &c0);
+        let x = origen + (i - primero) as f32 * paso;
+        match &letras {
+            Some(v) => {
+                tz.texto(&v[i].to_string(), bento::T_CUERPO, 500.0, color, x, centro, 0.0);
             }
-            inicio + puntos as f32 * PASO_PUNTO
+            None => {
+                let c0 = Circle::new(((x + paso / 2.0) as f64, centro as f64), radio as f64);
+                tz.s.fill(Fill::NonZero, tz.tr(), pincel(&color), None, &c0);
+            }
         }
-    };
-    if e.n == 0 && rojo <= 0.01 {
+    }
+    if n == 0 && rojo <= 0.01 {
         let verificando = e.modo == Modo::Verificando;
         tz.texto(
             if verificando { tr!("Verificando…") } else { tr!("clave") },
             bento::T_CUERPO,
             400.0,
             p.on_surface_variant,
-            inicio + 4.0 + CURSOR_ANCHO + 4.0,
+            origen + CURSOR_ANCHO + 4.0,
             centro,
             0.0,
         );
@@ -1251,7 +1305,7 @@ fn cabecera_y_clave(tz: &mut Trazo, e: &Estado, c: &Cuenta, caja: Caja, dx: f32,
     let alfa_cursor = e.cursor_alfa(t);
     if rojo <= 0.01 && e.modo == Modo::Normal && alfa_cursor > 0.01 {
         let cur = Caja {
-            x: fin_puntos + 4.0,
+            x: origen + (pos - primero) as f32 * paso - CURSOR_ANCHO / 2.0,
             y: centro - CURSOR_ALTO / 2.0,
             w: CURSOR_ANCHO,
             h: CURSOR_ALTO,
@@ -1496,8 +1550,18 @@ mod tests {
             let t = toque((ancho, alto), Some(2), &foto, en(bento::otra(cuenta, i)));
             assert_eq!(t, Some(Toque::Cuenta(i)));
         }
-        // La caja de la clave y la cabecera no son filas.
-        assert_eq!(toque((ancho, alto), Some(2), &foto, en(bento::clave(cuenta))), None);
+        // La caja de la clave lleva el cursor; la cabecera no es nada.
+        let clave = bento::clave(cuenta);
+        assert_eq!(toque((ancho, alto), Some(2), &foto, en(clave)), Some(Toque::Clave));
+        for ver in [false, true] {
+            let c = campo(0, 6, 6, false, ver);
+            let click = |i: f32| {
+                let x = clave.x + CLAVE_X + i * paso(ver);
+                posicion((ancho, alto), Some(2), &foto, x, c, (false, ver))
+            };
+            // Entre dos, el más cercano; antes del primero y después del último, las puntas.
+            assert_eq!([-3.0, 0.4, 2.6, 40.0].map(click), [0, 0, 3, 6].map(Some));
+        }
         assert_eq!(toque((ancho, alto), Some(2), &foto, (cuenta.x + 30.0, cuenta.y + 30.0)), None);
         let sesion = cajas.iter().find(|(p, _)| *p == Pieza::Sesion).unwrap().1;
         let fila = fila_en(sesion, bajo_etiqueta(sesion), 0);
@@ -1513,6 +1577,19 @@ mod tests {
             .1;
         let (x, y) = en(bento::otra(cuenta, 1));
         assert_eq!(toque((1200.0, 675.0), Some(2), &foto, (x * k, y * k)), Some(Toque::Cuenta(1)));
+    }
+
+    #[test]
+    fn la_clave_larga_se_corre_con_el_cursor() {
+        // Al final se ven los últimos; volver no corre nada hasta llegar al borde.
+        assert_eq!(ventana(0, 20, 20, 10), 10);
+        assert_eq!(ventana(10, 12, 20, 10), 10);
+        assert_eq!(ventana(10, 9, 20, 10), 9);
+        assert_eq!(ventana(9, 0, 20, 10), 0);
+        assert_eq!(ventana(0, 11, 20, 10), 1);
+        // Al borrar no queda lugar vacío a la derecha, y si entra toda no se corre.
+        assert_eq!(ventana(10, 15, 15, 10), 5);
+        assert_eq!(ventana(5, 3, 8, 10), 0);
     }
 
     #[test]

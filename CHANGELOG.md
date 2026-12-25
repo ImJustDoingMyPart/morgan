@@ -8,6 +8,8 @@ Fixed: on the lock and login screens, a long date ran past the clock card. It is
 
 Fixed: on the same screens, some icons sat a few pixels off the center of their box, most visibly the session one.
 
+The password field can be edited anywhere, not only at the end, on the lock and login screens: the arrow keys, Home and End move the cursor, a click places it, and Delete removes the next character. It works with the password hidden or shown.
+
 ## 0.4.0 · 2026-12-22
 
 Umbriel is now morgan's main compositor. Hyprland still works but is no longer actively maintained, and neither the packages nor `install.sh` require it any more.

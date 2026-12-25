@@ -62,8 +62,10 @@ const RESERVA: usize = 1024;
 
 pub struct Clave {
     texto: String,
-    /// En caracteres, lo que muestra la onda.
+    /// En caracteres.
     n: usize,
+    /// Dónde se escribe: cuántos caracteres quedan a la izquierda del cursor (de 0 a `n`).
+    pos: usize,
 }
 
 impl Clave {
@@ -71,6 +73,7 @@ impl Clave {
         Clave {
             texto: String::with_capacity(RESERVA),
             n: 0,
+            pos: 0,
         }
     }
 
@@ -82,7 +85,25 @@ impl Clave {
         self.n == 0
     }
 
-    /// Agrega lo que salió de una tecla (ya compuesto: una tilde, una ñ). Lo que no es
+    pub fn pos(&self) -> usize {
+        self.pos
+    }
+
+    /// Lleva el cursor a `pos`, sin pasarse del final. Devuelve si se movió.
+    pub fn mover(&mut self, pos: usize) -> bool {
+        let pos = pos.min(self.n);
+        std::mem::replace(&mut self.pos, pos) != pos
+    }
+
+    /// El byte donde empieza el carácter `i` (el largo, si es el final).
+    fn byte(&self, i: usize) -> usize {
+        self.texto
+            .char_indices()
+            .nth(i)
+            .map_or(self.texto.len(), |(b, _)| b)
+    }
+
+    /// Agrega donde está el cursor lo que salió de una tecla (ya compuesto: una tilde, una ñ). Lo que no es
     /// imprimible no entra. Devuelve si cambió.
     pub fn agregar(&mut self, s: &str) -> bool {
         if s.is_empty() || s.chars().any(char::is_control) {
@@ -91,16 +112,31 @@ impl Clave {
         if self.texto.len() + s.len() > self.texto.capacity() {
             return false;
         }
-        self.texto.push_str(s);
-        self.n += s.chars().count();
+        let en = self.byte(self.pos);
+        self.texto.insert_str(en, s);
+        let nuevos = s.chars().count();
+        self.n += nuevos;
+        self.pos += nuevos;
         true
     }
 
-    pub fn borrar_uno(&mut self) -> bool {
-        let Some(c) = self.texto.pop() else {
+    /// Borra el carácter de la izquierda del cursor (Retroceso).
+    pub fn borrar_anterior(&mut self) -> bool {
+        if self.pos == 0 {
             return false;
-        };
-        // El byte que quedó fuera sigue en la reserva: se pisa.
+        }
+        self.pos -= 1;
+        self.borrar_siguiente()
+    }
+
+    /// Borra el carácter de la derecha del cursor (Suprimir).
+    pub fn borrar_siguiente(&mut self) -> bool {
+        if self.pos >= self.n {
+            return false;
+        }
+        let c = self.texto.remove(self.byte(self.pos));
+        // Lo de la derecha se corrió: los bytes que quedaron fuera siguen en la reserva y se
+        // pisan.
         let fin = self.texto.len();
         // SAFETY: se escribe en la reserva del String, más allá de su largo; sigue siendo UTF-8
         // válido porque esos bytes no son parte del texto.
@@ -127,6 +163,7 @@ impl Clave {
         }
         compiler_fence(Ordering::SeqCst);
         self.n = 0;
+        self.pos = 0;
     }
 
     /// Una copia para mostrarla mientras el ojo está abierto. Se pisa con ceros al soltarse,
@@ -139,6 +176,7 @@ impl Clave {
     /// con una reserva nueva.
     pub fn tomar(&mut self) -> Secreto {
         self.n = 0;
+        self.pos = 0;
         Secreto::new(std::mem::replace(
             &mut self.texto,
             String::with_capacity(RESERVA),
@@ -187,9 +225,42 @@ mod tests {
         assert!(!c.agregar("\r"));
         assert!(!c.agregar("\u{1b}"));
         assert_eq!(c.len(), 2);
-        assert!(c.borrar_uno());
+        assert!(c.borrar_anterior());
         assert_eq!(c.len(), 1);
         assert_eq!(c.texto, "ñ");
+    }
+
+    #[test]
+    fn se_escribe_y_se_borra_donde_esta_el_cursor() {
+        let mut c = Clave::new();
+        c.agregar("año");
+        assert_eq!(c.pos(), 3);
+        assert!(c.mover(2));
+        c.agregar("dé");
+        assert_eq!((c.texto.as_str(), c.pos(), c.len()), ("añdéo", 4, 5));
+        assert!(c.borrar_anterior());
+        assert_eq!((c.texto.as_str(), c.pos()), ("añdo", 3));
+        c.mover(1);
+        assert!(c.borrar_siguiente());
+        assert_eq!((c.texto.as_str(), c.pos(), c.len()), ("ado", 1, 3));
+        c.mover(0);
+        assert!(!c.borrar_anterior());
+        assert!(c.mover(99) && c.pos() == 3 && !c.mover(3));
+        assert!(!c.borrar_siguiente());
+        assert_eq!(c.tomar().bytes(), b"ado");
+        assert_eq!(c.pos(), 0);
+    }
+
+    #[test]
+    fn borrar_del_medio_no_deja_restos_en_la_reserva() {
+        let mut c = Clave::new();
+        c.agregar("año7");
+        c.mover(1);
+        c.borrar_siguiente();
+        let p = c.texto.as_ptr();
+        // SAFETY: lectura dentro de la reserva del String, ya escrita.
+        let bytes = unsafe { std::slice::from_raw_parts(p, 5) };
+        assert_eq!(bytes, b"ao7\0\0");
     }
 
     #[test]

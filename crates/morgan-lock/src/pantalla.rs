@@ -41,7 +41,7 @@ use wayland_client::{Connection, QueueHandle};
 use crate::clave::Clave;
 use crate::eleccion::Eleccion;
 use crate::escena::{
-    Borde, Cambio, DESTELLO_MS, ENTRADA_MS, Estado, FALLO_MS, Paleta, SALIDA_MS, ahora,
+    Borde, Cambio, Campo, DESTELLO_MS, ENTRADA_MS, Estado, FALLO_MS, Paleta, SALIDA_MS, ahora,
 };
 use crate::logind::Logind;
 use crate::perfil::{self, Rutas};
@@ -219,6 +219,7 @@ pub fn correr(a: Ajustes) -> ExitCode {
         teclado: None,
         puntero: None,
         clave: Clave::new(),
+        primero: 0,
         ctrl: false,
         mayus: None,
         ocupado: false,
@@ -302,6 +303,8 @@ struct App {
     teclado: Option<wl_keyboard::WlKeyboard>,
     puntero: Option<wl_pointer::WlPointer>,
     clave: Clave,
+    /// El primer carácter de la clave que se ve, si no entra entera.
+    primero: usize,
     ctrl: bool,
     mayus: Option<bool>,
     /// PAM está verificando: no se tipea ni se envía otra vez.
@@ -490,12 +493,20 @@ impl App {
             }
         }
         let antes = self.clave.len();
+        let pos = self.clave.pos();
         match ev.keysym {
             Keysym::Escape => self.clave.vaciar(),
             Keysym::Return | Keysym::KP_Enter => return self.enviar(),
             Keysym::BackSpace => {
-                self.clave.borrar_uno();
+                self.clave.borrar_anterior();
             }
+            Keysym::Delete | Keysym::KP_Delete => {
+                self.clave.borrar_siguiente();
+            }
+            Keysym::Left | Keysym::KP_Left => return self.mover_cursor(pos.saturating_sub(1)),
+            Keysym::Right | Keysym::KP_Right => return self.mover_cursor(pos + 1),
+            Keysym::Home | Keysym::KP_Home => return self.mover_cursor(0),
+            Keysym::End | Keysym::KP_End => return self.mover_cursor(antes),
             _ => {
                 if self.ctrl {
                     return;
@@ -510,13 +521,55 @@ impl App {
         if n != antes {
             self.sincronizar_clave();
         }
+        let campo = self.campo();
         if n > antes {
             // Tipear saca el fallo (el anillo vuelve; el temporizador viejo queda sin efecto).
             self.generacion += 1;
-            self.pintor.cambio(Cambio::Agregar { n, t });
+            self.pintor.cambio(Cambio::Agregar { campo, t });
         } else if n < antes {
-            let todo = n == 0 && antes > 1;
-            self.pintor.cambio(Cambio::Quitar { n, todo, t });
+            self.pintor.cambio(Cambio::Quitar { campo, t });
+        }
+    }
+
+    /// Lo que el render dibuja del campo, corrido para que se vea el cursor.
+    fn campo(&mut self) -> Campo {
+        let c = tarjetas::campo(
+            self.primero,
+            self.clave.pos(),
+            self.clave.len(),
+            self.mayus == Some(true),
+            self.ver,
+        );
+        self.primero = c.primero;
+        c
+    }
+
+    fn mover_cursor(&mut self, pos: usize) {
+        self.clave.mover(pos);
+        self.reubicar();
+    }
+
+    /// Manda el campo de nuevo: se movió el cursor, o cambió cuánto entra (el ojo, Bloq Mayús).
+    fn reubicar(&mut self) {
+        let campo = self.campo();
+        self.pintor.cambio(Cambio::Cursor { campo, t: ahora() });
+    }
+
+    /// Un click en la caja de la clave lleva el cursor al lugar más cercano.
+    fn click_en_clave(&mut self, id: u32, x: f64) {
+        let Some((w, h)) = self.superficies.iter().find(|s| s.id == id).map(|s| s.tam) else {
+            return;
+        };
+        let (mayus, campo) = (self.mayus == Some(true), self.campo());
+        if let Some(pos) = tarjetas::posicion(
+            (w as f32, h as f32),
+            self.eleccion.as_ref().map(|e| e.otras.len()),
+            &self.foto,
+            x as f32,
+            campo,
+            (mayus, self.ver),
+        ) {
+            self.mover_cursor(pos);
         }
     }
 
@@ -578,11 +631,15 @@ impl App {
             self.puntero_en.and_then(|(id, x, y)| self.toque(id, x, y))
         };
         if z != self.encima {
-            if z.is_some() != self.encima.is_some()
+            let forma = |z| match z {
+                None => Shape::Default,
+                Some(tarjetas::Toque::Clave) => Shape::Text,
+                Some(_) => Shape::Pointer,
+            };
+            if forma(z) != forma(self.encima)
                 && let Some(f) = &self.forma
             {
-                let forma = if z.is_some() { Shape::Pointer } else { Shape::Default };
-                f.set_shape(self.serial_puntero, forma);
+                f.set_shape(self.serial_puntero, forma(z));
             }
             self.encima = z;
             self.pintor.cambio(Cambio::Hover { que: z, t: ahora() });
@@ -603,6 +660,7 @@ impl App {
                 Some(tarjetas::Toque::Sesion) => self.siguiente_sesion(),
                 Some(tarjetas::Toque::Energia(a)) => self.energia(a),
                 Some(tarjetas::Toque::Ojo) => self.alternar_ojo(),
+                Some(tarjetas::Toque::Clave) => self.click_en_clave(id, x),
                 Some(tarjetas::Toque::Repro(b)) => self.reproductor(b),
                 None => {}
             }
@@ -650,6 +708,7 @@ impl App {
         self.ver = !self.ver;
         self.pintor.cambio(Cambio::Ojo { si: self.ver, t: ahora() });
         self.sincronizar_clave();
+        self.reubicar();
     }
 
     /// Con el ojo abierto el render recibe una copia de lo escrito cada vez que cambia; con el
@@ -1161,6 +1220,7 @@ impl KeyboardHandler for App {
                 si: m.caps_lock,
                 t: ahora(),
             });
+            self.reubicar();
         }
     }
 }
