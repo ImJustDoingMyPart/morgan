@@ -533,6 +533,8 @@ pub enum Evento {
     /// Enter en un campo, con lo escrito.
     Enviar(Id, String),
     Repro(BotonRepro),
+    /// El permiso de activación del click o el Enter que viene a continuación.
+    Pase(String),
     /// La acción por defecto de una notificación (el click, Enter).
     Accion(u32),
     /// Uno de sus botones, por clave.

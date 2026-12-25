@@ -26,6 +26,7 @@ use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
     Shape, WpCursorShapeDeviceV1,
 };
+use smithay_client_toolkit::activation::{ActivationHandler, ActivationState, RequestData};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{
     KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers,
@@ -39,10 +40,12 @@ use smithay_client_toolkit::shell::wlr_layer::{
     LayerSurfaceConfigure,
 };
 use smithay_client_toolkit::{delegate_dispatch2, delegate_registry, registry_handlers};
+use std::sync::Mutex;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface};
 use wayland_client::{Connection, QueueHandle};
 
+use super::EventoToast;
 use super::dibujo::ajustes::{self, AjustesUi};
 use super::dibujo::calculadora::CalculadoraUi;
 use super::dibujo::fondos::{FondosUi, Mini};
@@ -341,6 +344,10 @@ struct Hilo {
     reloj: Option<RegistrationToken>,
     parpadeo: Option<(Instant, RegistrationToken)>,
     eventos: async_channel::Sender<Evento>,
+    activacion: Option<ActivationState>,
+    /// La superficie y el serial del último click o tecla.
+    ultima_entrada: Option<(wl_surface::WlSurface, u32)>,
+    superficie_teclado: Option<wl_surface::WlSurface>,
 }
 
 #[derive(Clone, Copy)]
@@ -424,6 +431,9 @@ fn correr(
         reloj: None,
         parpadeo: None,
         eventos,
+        activacion: ActivationState::bind(&globales, &qh).ok(),
+        ultima_entrada: None,
+        superficie_teclado: None,
     };
     cola.roundtrip(&mut h).map_err(|e| e.to_string())?;
     WaylandSource::new(h.conn.clone(), cola)
@@ -435,7 +445,29 @@ fn correr(
 }
 
 impl Hilo {
+    /// El click o el Enter sobre un aviso sale con su permiso de activación, para que la app
+    /// pueda traer su ventana al frente.
     fn avisar(&self, e: Evento) {
+        if matches!(
+            e,
+            Evento::Accion(_)
+                | Evento::Boton(..)
+                | Evento::Toast(EventoToast::Accion(_) | EventoToast::Boton(..))
+        ) && let Some(activacion) = &self.activacion
+            && let Some((superficie, serial)) = &self.ultima_entrada
+            && let Some(asiento) = self.asientos.seats().next()
+        {
+            activacion.request_token(
+                &self.qh,
+                RequestData {
+                    app_id: None,
+                    seat_and_serial: Some((asiento, *serial)),
+                    surface: Some(superficie.clone()),
+                    udata: Mutex::new(Some(e)),
+                },
+            );
+            return;
+        }
         let _ = self.eventos.try_send(e);
     }
 
@@ -2337,17 +2369,29 @@ static SUBMAP_AVISA: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
     morgan_ipc::compositor::actual() == morgan_ipc::compositor::Tipo::Hyprland
 });
 
+impl ActivationHandler for Hilo {
+    type RequestUdata = Mutex<Option<Evento>>;
+
+    fn new_token(&mut self, token: String, data: &RequestData<Self::RequestUdata>) {
+        if let Some(e) = data.udata.lock().ok().and_then(|mut e| e.take()) {
+            let _ = self.eventos.try_send(Evento::Pase(token));
+            let _ = self.eventos.try_send(e);
+        }
+    }
+}
+
 impl KeyboardHandler for Hilo {
     fn enter(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
+        superficie: &wl_surface::WlSurface,
         _: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
+        self.superficie_teclado = Some(superficie.clone());
     }
 
     fn leave(
@@ -2365,9 +2409,10 @@ impl KeyboardHandler for Hilo {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
-        _: u32,
+        serial: u32,
         ev: KeyEvent,
     ) {
+        self.ultima_entrada = self.superficie_teclado.clone().map(|s| (s, serial));
         self.tecla(ev);
     }
 
@@ -2444,6 +2489,11 @@ impl PointerHandler for Hilo {
         eventos: &[PointerEvent],
     ) {
         for e in eventos {
+            if let PointerEventKind::Press { serial, .. } | PointerEventKind::Release { serial, .. } =
+                e.kind
+            {
+                self.ultima_entrada = Some((e.surface.clone(), serial));
+            }
             if self
                 .menu
                 .as_ref()

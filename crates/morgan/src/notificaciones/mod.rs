@@ -4,6 +4,7 @@ pub mod captura;
 pub mod config_rota;
 pub mod markup;
 pub mod modelo;
+pub mod origen;
 pub mod servidor;
 pub mod sin_bloqueo;
 
@@ -12,6 +13,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 
 use crate::config;
@@ -46,6 +48,8 @@ struct Inner {
     compositor: Compositor,
     dir: Option<PathBuf>,
     emisor: RefCell<Option<Emisor>>,
+    /// El permiso de activación del click que se está atendiendo (`xdg-activation`).
+    pase: RefCell<Option<String>>,
     oyentes: RefCell<Vec<Oyente>>,
     guardar_pendiente: Cell<bool>,
 }
@@ -64,6 +68,7 @@ impl Notificaciones {
             compositor: compositor.clone(),
             dir,
             emisor: RefCell::default(),
+            pase: RefCell::default(),
             oyentes: RefCell::default(),
             guardar_pendiente: Cell::new(false),
         });
@@ -305,9 +310,17 @@ impl Notificaciones {
         }
     }
 
-    pub fn accion(&self, id: u32, clave: &str) {
+    /// Llega justo antes del click o el Enter al que corresponde.
+    pub fn pase(&self, pase: String) {
+        self.inner.pase.replace(Some(pase));
+    }
+
+    /// Un botón, o el click en el aviso (`default`), que además lleva a su origen. Dice si
+    /// hay adónde ir.
+    pub fn accion(&self, id: u32, clave: &str) -> bool {
+        let pase = self.inner.pase.take();
         let Some(n) = self.get(id) else {
-            return;
+            return false;
         };
         if config_rota::es(&n) {
             // Bien: morgan se reinicia. Si sigue rota, el aviso dice el error de ahora.
@@ -319,22 +332,30 @@ impl Notificaciones {
                     self.config_rota(&detalle);
                 }
             }
-            return;
+            return false;
         }
-        if n.acciones.iter().any(|a| a.clave == clave) {
+        let de_la_app = n.acciones.iter().any(|a| a.clave == clave);
+        let click = clave == "default";
+        if de_la_app {
             if captura::es_captura(&n) {
                 captura::accion(&n, clave);
             } else if let Some(e) = self.inner.emisor.borrow().clone() {
                 let clave = clave.to_owned();
                 glib::MainContext::default().spawn_local(async move {
-                    e.accion(id, &clave).await;
+                    e.accion(id, &clave, pase).await;
                 });
             }
-            if n.residente {
-                return;
-            }
         }
-        self.cerrar(id, Razon::Usuario);
+        let mut va = de_la_app;
+        if click && !captura::es_captura(&n) && (de_la_app || tiene_origen(&n)) {
+            va = true;
+            let compositor = self.inner.compositor.clone();
+            glib::MainContext::default().spawn_local(ir_al_origen(compositor, n.clone(), de_la_app));
+        }
+        if !(de_la_app && n.residente) {
+            self.cerrar(id, Razon::Usuario);
+        }
+        va
     }
 
     pub fn limpiar(&self) {
@@ -369,6 +390,7 @@ impl Notificaciones {
                 llegada: servidor::ahora(),
                 vista: None,
                 pid: None,
+                origen: Vec::new(),
                 sonido: Default::default(),
             });
         }
@@ -510,6 +532,70 @@ impl Notificaciones {
     }
 }
 
+/// Lo que se le da a la app para ir sola antes de que vaya morgan, y para abrir su ventana.
+const ESPERA_APP: Duration = Duration::from_millis(500);
+const ESPERA_VENTANA: Duration = Duration::from_millis(1500);
+
+fn desktop(n: &Notificacion) -> Option<(String, gio_unix::DesktopAppInfo)> {
+    n.entradas().iter().find_map(|e| {
+        let id = format!("{e}.desktop");
+        gio_unix::DesktopAppInfo::new(&id).map(|d| (id, d))
+    })
+}
+
+/// Los pids de antes de un reinicio ya son de otros procesos.
+fn cadena_vigente(n: &Notificacion) -> &[u32] {
+    if arranque().is_some_and(|a| n.llegada >= a) {
+        &n.origen
+    } else {
+        &[]
+    }
+}
+
+fn tiene_origen(n: &Notificacion) -> bool {
+    !cadena_vigente(n).is_empty() || desktop(n).is_some()
+}
+
+/// Va a la ventana de la que vino el aviso y, si la app no tiene ninguna, la abre. Con
+/// `avisada`, la app recibió el click y solo se actúa si no movió nada.
+async fn ir_al_origen(compositor: Compositor, n: Notificacion, avisada: bool) {
+    let antes = compositor.activa().await;
+    if avisada {
+        glib::timeout_future(ESPERA_APP).await;
+    }
+    let app = desktop(&n);
+    let mut clases = n.entradas();
+    if let Some((id, d)) = &app {
+        clases.extend(crate::aplicacion::clases(id, d.startup_wm_class().as_deref()));
+    }
+    for ultima in [!avisada, true] {
+        let Some(abiertas) = compositor.clientes().await else {
+            return;
+        };
+        let activa = compositor.activa().await;
+        if avisada && activa != antes {
+            return;
+        }
+        let posibles = origen::ventanas(cadena_vigente(&n), &clases, &abiertas);
+        if !posibles.is_empty() {
+            if let Some(v) = origen::destino(&posibles, activa.as_deref()) {
+                compositor.enfocar(v, false).await;
+            }
+            return;
+        }
+        if ultima {
+            break;
+        }
+        glib::timeout_future(ESPERA_VENTANA).await;
+    }
+    // Uno con botones y sin click propio no pide abrir nada (una actualización pendiente).
+    if let Some((id, _)) = app
+        && (avisada || n.botones().next().is_none())
+    {
+        crate::comando::lanzar_app(&id, &[]);
+    }
+}
+
 /// Cada cuánto se revisa qué venció (segundos).
 const PODA: u32 = 600;
 
@@ -532,10 +618,7 @@ fn arranque() -> Option<i64> {
 
 fn escritorio(n: &mut Notificacion) {
     use gio::prelude::{AppInfoExt, IconExt};
-    let Some(info) = n.entradas().iter().find_map(|e| {
-        let id = format!("{e}.desktop");
-        gio_unix::DesktopAppInfo::new(&id)
-    }) else {
+    let Some((_, info)) = desktop(n) else {
         return;
     };
     n.nombre_app = Some(info.display_name().to_string()).filter(|s| !s.is_empty());

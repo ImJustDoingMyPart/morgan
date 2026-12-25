@@ -42,6 +42,7 @@ pub fn notificacion(f: Falla, llegada: i64) -> Notificacion {
         llegada,
         vista: None,
         pid: None,
+        origen: Vec::new(),
         sonido: Default::default(),
     }
 }

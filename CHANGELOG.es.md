@@ -4,6 +4,8 @@
 
 ## Sin publicar
 
+Clickear una notificación ahora te lleva a la ventana de la que vino. Si la app no llega sola, morgan enfoca la ventana del programa que la mandó (la terminal, en el caso de un script), y abre la app si no tiene ninguna. Las apps que atienden el click ya pueden traer su ventana al frente, porque morgan les pasa el permiso de activación. Desde el centro de control, el click además lo cierra.
+
 Corregido: en las pantallas de bloqueo y de inicio de sesión, una fecha larga se salía de la tarjeta del reloj. Ahora va un tamaño más chica.
 
 Corregido: en las mismas pantallas, algunos íconos quedaban corridos unos píxeles del centro de su caja, sobre todo el de la sesión.

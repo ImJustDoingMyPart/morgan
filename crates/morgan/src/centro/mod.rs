@@ -436,8 +436,16 @@ impl Centro {
                 BotonRepro::Siguiente => i.mpris.pedir("Next"), // no-tr
                 BotonRepro::Repetir => i.mpris.ciclar_repeticion(),
             },
-            Evento::Accion(id) => i.notificaciones.accion(id, "default"),
-            Evento::Boton(id, clave) => i.notificaciones.accion(id, &clave),
+            Evento::Pase(pase) => i.notificaciones.pase(pase),
+            // El centro taparía la ventana a la que se va.
+            Evento::Accion(id) => {
+                if i.notificaciones.accion(id, "default") {
+                    self.cerrar();
+                }
+            }
+            Evento::Boton(id, clave) => {
+                i.notificaciones.accion(id, &clave);
+            }
             Evento::Cerrar(id) => i.notificaciones.cerrar(id, Razon::Usuario),
             Evento::Copiar(id) => {
                 if let Some(n) = i.notificaciones.get(id) {

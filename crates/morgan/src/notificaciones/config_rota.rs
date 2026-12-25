@@ -73,6 +73,7 @@ pub fn notificacion(detalle: &str, llegada: i64) -> Notificacion {
         llegada,
         vista: None,
         pid: None,
+        origen: Vec::new(),
         sonido: Default::default(),
     }
 }

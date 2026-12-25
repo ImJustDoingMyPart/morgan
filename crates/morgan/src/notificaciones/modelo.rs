@@ -104,6 +104,9 @@ pub struct Notificacion {
     /// El proceso que la mandó. No se guarda: después de un reinicio el número es de otro.
     #[serde(skip)]
     pub pid: Option<u32>,
+    /// `pid` y sus ancestros, para volver a la ventana (`origen`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub origen: Vec<u32>,
     /// Solo cuenta al llegar: no se guarda.
     #[serde(skip)]
     pub sonido: PedidoSonido,
@@ -442,6 +445,7 @@ pub fn prueba(id: u32, app: &str) -> Notificacion {
         llegada: 0,
         vista: None,
         pid: None,
+        origen: Vec::new(),
         sonido: Default::default(),
     }
 }

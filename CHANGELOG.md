@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+Clicking a notification now takes you to the window it came from. If the app does not get there on its own, morgan focuses the window of the program that sent it (the terminal, for a script), and opens the app if it has no window. Apps that handle the click can now bring their window to the front, because morgan passes them the activation token. Clicking in the control center also closes it.
+
 Fixed: on the lock and login screens, a long date ran past the clock card. It is now one size smaller.
 
 Fixed: on the same screens, some icons sat a few pixels off the center of their box, most visibly the session one.

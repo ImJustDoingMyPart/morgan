@@ -67,6 +67,7 @@ impl Servidor {
             expire_timeout,
         );
         n.pid = pid;
+        n.origen = pid.map(super::origen::cadena).unwrap_or_default();
         let (tx, rx) = async_channel::bounded(1);
         self.pedidos
             .send(Pedido::Notificar {
@@ -90,6 +91,9 @@ impl Servidor {
 
     #[zbus(signal)]
     async fn notification_closed(e: &SignalEmitter<'_>, id: u32, reason: u32) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn activation_token(e: &SignalEmitter<'_>, id: u32, token: &str) -> zbus::Result<()>;
 
     #[zbus(signal)]
     async fn action_invoked(e: &SignalEmitter<'_>, id: u32, action_key: &str) -> zbus::Result<()>;
@@ -118,8 +122,12 @@ impl Emisor {
         }
     }
 
-    pub async fn accion(&self, id: u32, clave: &str) {
+    /// El `pase` va antes de la acción (spec 1.2): sin él la app no puede traer su ventana.
+    pub async fn accion(&self, id: u32, clave: &str, pase: Option<String>) {
         if let Ok(e) = SignalEmitter::new(&self.conn, RUTA) {
+            if let Some(pase) = pase {
+                let _ = Servidor::activation_token(&e, id, &pase).await;
+            }
             let _ = Servidor::action_invoked(&e, id, clave).await;
         }
     }
@@ -203,6 +211,7 @@ pub fn traducir(
         llegada: ahora(),
         vista: None,
         pid: None,
+        origen: Vec::new(),
         sonido: if booleano("suppress-sound") {
             PedidoSonido::Callar
         } else if let Some(f) = texto("sound-file") {

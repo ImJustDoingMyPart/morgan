@@ -51,6 +51,7 @@ pub fn notificacion(ruta: &Path, llegada: i64) -> Notificacion {
         llegada,
         vista: None,
         pid: None,
+        origen: Vec::new(),
         // El obturador del tema de sonidos, no el de un mensaje.
         sonido: PedidoSonido::Nombre("screen-capture".into()),
     }
