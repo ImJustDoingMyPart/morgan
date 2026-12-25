@@ -6,6 +6,8 @@
 
 Corregido: en las pantallas de bloqueo y de inicio de sesión, una fecha larga se salía de la tarjeta del reloj. Ahora va un tamaño más chica.
 
+Corregido: en las mismas pantallas, algunos íconos quedaban corridos unos píxeles del centro de su caja, sobre todo el de la sesión.
+
 ## 0.4.0 · 2026-12-22
 
 Umbriel pasa a ser el compositor principal de morgan. Hyprland sigue funcionando, pero ya no tiene mantenimiento activo, y ni los paquetes ni `install.sh` lo exigen.

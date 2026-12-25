@@ -496,19 +496,7 @@ impl Trazo<'_> {
         if txt.is_empty() {
             return;
         }
-        let clave = (
-            txt.to_owned(),
-            (px * 100.0) as u32,
-            peso as u32,
-            (self.k * 100.0) as u32,
-        );
-        let textos = &mut *self.textos;
-        let k = self.k as f32;
-        let l = self
-            .cache
-            .textos
-            .entry(clave)
-            .or_insert_with(|| textos.armar_con_peso(&[(txt, 0)], px, peso, k));
+        let l = armado(self.cache, self.textos, self.k, txt, px, peso);
         let (w, h) = texto::caja(l);
         let esq = (
             (x as f64 * self.k - w * ancla).round(),
@@ -519,19 +507,7 @@ impl Trazo<'_> {
 
     /// Lo que mide de ancho un texto, en la escala de `bento`.
     fn ancho_de(&mut self, txt: &str, px: f32, peso: f32) -> f32 {
-        let clave = (
-            txt.to_owned(),
-            (px * 100.0) as u32,
-            peso as u32,
-            (self.k * 100.0) as u32,
-        );
-        let textos = &mut *self.textos;
-        let k = self.k as f32;
-        let l = self
-            .cache
-            .textos
-            .entry(clave)
-            .or_insert_with(|| textos.armar_con_peso(&[(txt, 0)], px, peso, k));
+        let l = armado(self.cache, self.textos, self.k, txt, px, peso);
         (texto::caja(l).0 / self.k) as f32
     }
 
@@ -564,17 +540,16 @@ impl Trazo<'_> {
         self.s.pop_layer();
     }
 
-    /// Un glifo centrado en una caja de `ICONO_CAJA`.
+    /// Un glifo centrado en su caja por lo que se ve: en la Nerd Font el dibujo va corrido
+    /// adentro del ancho que reserva.
     fn icono(&mut self, g: &str, color: Color, caja: Caja) {
-        self.texto(
-            g,
-            bento::ICONO,
-            400.0,
-            color,
-            caja.x + caja.w / 2.0,
-            caja.y + caja.h / 2.0,
-            0.5,
+        let l = armado(self.cache, self.textos, self.k, g, bento::ICONO, 400.0);
+        let esq = texto::esquina_por_tinta(
+            l,
+            (caja.x + caja.w / 2.0) as f64 * self.k,
+            (caja.y + caja.h / 2.0) as f64 * self.k,
         );
+        texto::dibujar_en(self.s, l, Affine::translate(esq), |_| color, 1.0);
     }
 
     /// La etiqueta de una tarjeta, arriba a la izquierda.
@@ -608,6 +583,27 @@ impl Trazo<'_> {
             h: bento::ICONO_CAJA,
         }
     }
+}
+
+/// Un texto armado a la escala `k`, guardado para los cuadros que siguen.
+fn armado<'a>(
+    cache: &'a mut Cache,
+    textos: &mut Textos,
+    k: f64,
+    txt: &str,
+    px: f32,
+    peso: f32,
+) -> &'a parley::Layout<u8> {
+    let clave = (
+        txt.to_owned(),
+        (px * 100.0) as u32,
+        peso as u32,
+        (k * 100.0) as u32,
+    );
+    cache
+        .textos
+        .entry(clave)
+        .or_insert_with(|| textos.armar_con_peso(&[(txt, 0)], px, peso, k as f32))
 }
 
 /// Dónde empieza lo que va debajo de la etiqueta de una tarjeta.
