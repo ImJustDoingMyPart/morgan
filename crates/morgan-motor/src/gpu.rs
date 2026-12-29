@@ -8,13 +8,15 @@
 //! guardadas: tira el atlas, pero sigue creyendo que están, y salen transparentes hasta que se
 //! vuelvan a subir (linebender/vello#1948, abierto). [`con_imagen`] evita que exista ese cuadro.
 
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use vello::kurbo::Affine;
+use vello::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 use vello::wgpu::rwh::{
     DisplayHandle, HandleError, HasDisplayHandle, RawDisplayHandle, RawWindowHandle,
     WaylandDisplayHandle, WaylandWindowHandle,
 };
 use vello::wgpu::{self, util::TextureBlitter};
-use vello::kurbo::Affine;
-use vello::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Proxy};
@@ -28,7 +30,7 @@ pub struct Gpu {
     pub cola: wgpu::Queue,
     pub vello: Renderer,
     /// Por formato de superficie (casi siempre uno solo).
-    copiar: Vec<(wgpu::TextureFormat, TextureBlitter)>,
+    copiar: Vec<(wgpu::TextureFormat, Arc<TextureBlitter>)>,
     /// Lo que se le suma a una escena sin nada que vello resuelva aparte; ver [`con_imagen`].
     invisible: Scene,
     con_invisible: Scene,
@@ -104,11 +106,16 @@ impl Gpu {
     }
 
     fn abrir(quien: &'static str, desc: wgpu::InstanceDescriptor) -> Gpu {
+        Gpu::intentar(quien, desc).expect("no hay GPU para dibujar")
+    }
+
+    /// Falla solo si no hay adaptador para `desc`.
+    fn intentar(quien: &'static str, desc: wgpu::InstanceDescriptor) -> Option<Gpu> {
         let instancia = wgpu::Instance::new(desc);
         let adaptador = futures_lite::future::block_on(
             instancia.request_adapter(&wgpu::RequestAdapterOptions::default()),
         )
-        .expect("no hay GPU para dibujar");
+        .ok()?;
         let (device, cola) =
             futures_lite::future::block_on(adaptador.request_device(&wgpu::DeviceDescriptor {
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
@@ -124,7 +131,7 @@ impl Gpu {
             },
         )
         .expect("vello");
-        Gpu {
+        Some(Gpu {
             quien,
             instancia,
             adaptador,
@@ -134,12 +141,16 @@ impl Gpu {
             copiar: Vec::new(),
             invisible: pixel_invisible(),
             con_invisible: Scene::new(),
-        }
+        })
     }
 
-    /// Una textura donde vello puede escribir y desde donde se puede copiar o leer.
-    pub fn textura(&self, w: u32, h: u32, uso: wgpu::TextureUsages) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor {
+    fn textura_de(
+        device: &wgpu::Device,
+        w: u32,
+        h: u32,
+        uso: wgpu::TextureUsages,
+    ) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
             label: Some("lienzo"),
             size: wgpu::Extent3d {
                 width: w,
@@ -153,6 +164,11 @@ impl Gpu {
             usage: wgpu::TextureUsages::STORAGE_BINDING | uso,
             view_formats: &[],
         })
+    }
+
+    /// Una textura donde vello puede escribir y desde donde se puede copiar o leer.
+    pub fn textura(&self, w: u32, h: u32, uso: wgpu::TextureUsages) -> wgpu::Texture {
+        Gpu::textura_de(&self.device, w, h, uso)
     }
 
     /// `escena` en `vista`, sobre `fondo`.
@@ -183,12 +199,50 @@ impl Gpu {
     }
 }
 
+/// Una sola GPU y un solo motor de vello para todos los hilos de un proceso. La instancia se
+/// abre sin display (cada superficie pasa el de su conexión; wgpu rechaza una superficie cuyo
+/// display no sea el de la instancia) y solo con Vulkan: con GL una superficie de otra conexión
+/// no es segura, y ahí cada hilo abre la suya.
+///
+/// El candado se toma para armar una superficie y para dibujar con vello. Nada que pueda
+/// esperar al compositor (pedir la textura, presentar, configurar) va con él tomado.
+#[derive(Clone)]
+pub struct GpuCompartida(Arc<Mutex<Gpu>>);
+
+impl GpuCompartida {
+    pub fn abrir(quien: &'static str, conn: &Connection) -> GpuCompartida {
+        static COMPARTIDA: OnceLock<Option<GpuCompartida>> = OnceLock::new();
+        COMPARTIDA
+            .get_or_init(|| {
+                let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+                desc.backends &= wgpu::Backends::VULKAN;
+                Gpu::intentar(quien, desc).map(GpuCompartida::de)
+            })
+            .clone()
+            .unwrap_or_else(|| GpuCompartida::de(Gpu::con_display(quien, conn)))
+    }
+
+    fn de(gpu: Gpu) -> GpuCompartida {
+        GpuCompartida(Arc::new(Mutex::new(gpu)))
+    }
+
+    /// Un pánico con el candado tomado ya saca al proceso (`hilos.rs` de morgan): los demás
+    /// no suman el suyo por el candado envenenado.
+    pub fn tomar(&self) -> MutexGuard<'_, Gpu> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// Lo de wgpu de una `wl_surface`: se suelta antes de que se destruya la superficie.
 pub struct Lienzo {
     superficie: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     escala: i32,
     textura: Option<(wgpu::Texture, wgpu::TextureView)>,
+    /// De la GPU con la que se armó: presentar no la necesita.
+    device: wgpu::Device,
+    cola: wgpu::Queue,
+    copiar: Arc<TextureBlitter>,
 }
 
 impl Lienzo {
@@ -233,12 +287,18 @@ impl Lienzo {
         } else {
             wgpu::PresentMode::Fifo
         };
-        if !gpu.copiar.iter().any(|(f, _)| *f == formato) {
-            let b = wgpu::util::TextureBlitterBuilder::new(&gpu.device, formato)
-                .blend_state(wgpu::BlendState::ALPHA_BLENDING)
-                .build();
-            gpu.copiar.push((formato, b));
-        }
+        let copiar = match gpu.copiar.iter().find(|(f, _)| *f == formato) {
+            Some((_, b)) => b.clone(),
+            None => {
+                let b = Arc::new(
+                    wgpu::util::TextureBlitterBuilder::new(&gpu.device, formato)
+                        .blend_state(wgpu::BlendState::ALPHA_BLENDING)
+                        .build(),
+                );
+                gpu.copiar.push((formato, b.clone()));
+                b
+            }
+        };
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: formato,
@@ -255,6 +315,9 @@ impl Lienzo {
             config,
             escala: 1,
             textura: None,
+            device: gpu.device.clone(),
+            cola: gpu.cola.clone(),
+            copiar,
         })
     }
 
@@ -270,9 +333,39 @@ impl Lienzo {
         escala: i32,
         antes: impl FnOnce(),
     ) -> bool {
+        let Some(tam) = self.preparar(wl, (ancho, alto), escala) else {
+            return false;
+        };
+        self.dibujar(gpu, escena, tam) && self.mostrar(antes)
+    }
+
+    /// Como [`Lienzo::presentar`], con la GPU compartida tomada solo mientras dibuja vello.
+    pub fn presentar_compartida(
+        &mut self,
+        gpu: &GpuCompartida,
+        wl: &WlSurface,
+        escena: &Scene,
+        tam: (u32, u32),
+        escala: i32,
+        antes: impl FnOnce(),
+    ) -> bool {
+        let Some(tam) = self.preparar(wl, tam, escala) else {
+            return false;
+        };
+        let dibujado = self.dibujar(&mut gpu.tomar(), escena, tam);
+        dibujado && self.mostrar(antes)
+    }
+
+    /// Deja la superficie y la textura en el tamaño del buffer, que devuelve.
+    fn preparar(
+        &mut self,
+        wl: &WlSurface,
+        (ancho, alto): (u32, u32),
+        escala: i32,
+    ) -> Option<(u32, u32)> {
         let (bw, bh) = (ancho * escala as u32, alto * escala as u32);
         if bw == 0 || bh == 0 {
-            return false;
+            return None;
         }
         if self.config.width != bw || self.config.height != bh || self.escala != escala {
             // La escala va junto con el primer buffer del tamaño nuevo, en el mismo commit.
@@ -280,29 +373,37 @@ impl Lienzo {
             self.escala = escala;
             self.config.width = bw;
             self.config.height = bh;
-            self.superficie.configure(&gpu.device, &self.config);
+            self.superficie.configure(&self.device, &self.config);
             self.textura = None;
         }
+        Some((bw, bh))
+    }
+
+    fn dibujar(&mut self, gpu: &mut Gpu, escena: &Scene, (bw, bh): (u32, u32)) -> bool {
+        let device = &self.device;
         let (_, vista) = self.textura.get_or_insert_with(|| {
-            let tex = gpu.textura(bw, bh, wgpu::TextureUsages::TEXTURE_BINDING);
+            let tex = Gpu::textura_de(device, bw, bh, wgpu::TextureUsages::TEXTURE_BINDING);
             let v = tex.create_view(&Default::default());
             (tex, v)
         });
-        if !gpu.dibujar(escena, vista, (bw, bh), vello::peniko::Color::TRANSPARENT) {
-            return false;
-        }
+        gpu.dibujar(escena, vista, (bw, bh), vello::peniko::Color::TRANSPARENT)
+    }
 
+    fn mostrar(&mut self, antes: impl FnOnce()) -> bool {
+        let Some((_, vista)) = &self.textura else {
+            return false;
+        };
         let marco = match self.superficie.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.superficie.configure(&gpu.device, &self.config);
+                self.superficie.configure(&self.device, &self.config);
                 return false;
             }
             _ => return false,
         };
         let destino = marco.texture.create_view(&Default::default());
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let mut enc = self.device.create_command_encoder(&Default::default());
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &destino,
@@ -315,12 +416,10 @@ impl Lienzo {
             })],
             ..Default::default()
         });
-        if let Some((_, b)) = gpu.copiar.iter().find(|(f, _)| *f == self.config.format) {
-            b.copy(&gpu.device, &mut enc, vista, &destino);
-        }
-        gpu.cola.submit([enc.finish()]);
+        self.copiar.copy(&self.device, &mut enc, vista, &destino);
+        self.cola.submit([enc.finish()]);
         antes();
-        gpu.cola.present(marco);
+        self.cola.present(marco);
         true
     }
 }
@@ -415,7 +514,48 @@ mod tests {
         );
         let con = con_imagen(&lisa, &invisible, &mut copia);
         assert!(resuelve(con));
-        assert_eq!(con.encoding().n_paths, lisa.encoding().n_paths + invisible.encoding().n_paths);
+        assert_eq!(
+            con.encoding().n_paths,
+            lisa.encoding().n_paths + invisible.encoding().n_paths
+        );
+    }
+
+    /// Lo que deja `gpu` al dibujar un cuadrado de `color` en una textura de 64 px.
+    fn pintado(gpu: &GpuCompartida, color: Color) -> Vec<u8> {
+        let mut s = Scene::new();
+        s.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            color,
+            None,
+            &Rect::new(8.0, 8.0, 40.0, 40.0),
+        );
+        let (tex, device, cola) = {
+            let mut g = gpu.tomar();
+            let tex = g.textura(64, 64, wgpu::TextureUsages::COPY_SRC);
+            let vista = tex.create_view(&Default::default());
+            assert!(g.dibujar(&s, &vista, (64, 64), Color::TRANSPARENT));
+            (tex, g.device.clone(), g.cola.clone())
+        };
+        leer(&device, &cola, &tex, 64, 64).expect("leer")
+    }
+
+    #[test]
+    fn dos_hilos_dibujan_a_la_vez_con_una_sola_gpu() {
+        let gpu = GpuCompartida::de(Gpu::sin_display("prueba"));
+        let colores = [Color::WHITE, Color::from_rgb8(200, 40, 10)];
+        let solos = colores.map(|c| pintado(&GpuCompartida::de(Gpu::sin_display("prueba")), c));
+        std::thread::scope(|s| {
+            for (color, esperado) in colores.into_iter().zip(&solos) {
+                let gpu = gpu.clone();
+                s.spawn(move || {
+                    for _ in 0..20 {
+                        assert_eq!(&pintado(&gpu, color), esperado);
+                    }
+                });
+            }
+        });
+        assert_ne!(solos[0], solos[1]);
     }
 
     #[test]
