@@ -123,7 +123,7 @@ fn correr(
         compositor,
         capas,
         salidas: OutputState::new(&globales, &qh),
-        textos: Textos::new(),
+        textos: Textos::compartidos(),
         escena: Scene::new(),
         paleta,
         opacidad,

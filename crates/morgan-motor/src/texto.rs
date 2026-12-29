@@ -1,6 +1,9 @@
 //! Texto con parley, dibujado con vello. El pincel de cada tramo es un rol de la paleta (un
 //! número), no un color: el color se resuelve al dibujar y puede animarse sin rearmar nada.
 
+use std::sync::LazyLock;
+
+use parley::fontique::{Collection, CollectionOptions, SourceCache};
 use parley::{
     FontContext, FontFamily, FontStyle, FontWeight, Layout, LayoutContext, OverflowWrap,
     PositionedLayoutItem, StyleProperty,
@@ -33,6 +36,22 @@ impl Textos {
     pub fn new() -> Self {
         Textos {
             fuentes: FontContext::new(),
+            cx: LayoutContext::new(),
+        }
+    }
+
+    /// Como [`Textos::new`], con el catálogo de fuentes y los archivos ya leídos en común
+    /// entre todos los que salgan de acá, en cualquier hilo.
+    pub fn compartidos() -> Self {
+        static FUENTES: LazyLock<FontContext> = LazyLock::new(|| FontContext {
+            collection: Collection::new(CollectionOptions {
+                shared: true,
+                ..Default::default()
+            }),
+            source_cache: SourceCache::new_shared(),
+        });
+        Textos {
+            fuentes: FUENTES.clone(),
             cx: LayoutContext::new(),
         }
     }
@@ -196,9 +215,7 @@ impl Textos {
             .nth(lineas - 1)
             .map_or(total, |r| r.text_range().end);
         // El corte más largo que, con «…», entra en `lineas` renglones.
-        let cortes: Vec<usize> = (0..=fin)
-            .filter(|i| es_corte(partes, *i))
-            .collect();
+        let cortes: Vec<usize> = (0..=fin).filter(|i| es_corte(partes, *i)).collect();
         let (mut lo, mut hi) = (0, cortes.len().saturating_sub(1));
         while lo < hi {
             let m = (lo + hi).div_ceil(2);
@@ -456,7 +473,13 @@ pub fn armar_recortado_en(
         }
     }
     let corte = cortes.get(lo).copied().unwrap_or(0);
-    t.armar_en(&[(&format!("{}…", &texto[..corte]), rol)], familia, px, peso, escala)
+    t.armar_en(
+        &[(&format!("{}…", &texto[..corte]), rol)],
+        familia,
+        px,
+        peso,
+        escala,
+    )
 }
 
 /// Como una etiqueta de GTK con `ellipsize = Start`: si no entra en `max` (píxeles del
@@ -572,4 +595,3 @@ pub fn alto_de_linea(l: &Layout<u8>) -> f64 {
     });
     alto.map_or_else(|| caja(l).1, f64::ceil)
 }
-

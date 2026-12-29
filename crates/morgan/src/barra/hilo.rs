@@ -301,7 +301,7 @@ fn correr(
         puntero: None,
         forma: None,
         teclado: None,
-        textos: Textos::new(),
+        textos: Textos::compartidos(),
         escena: Scene::new(),
         paleta,
         opacidad,

@@ -43,7 +43,7 @@ pub struct Rotulos {
 impl Rotulos {
     pub fn new() -> Self {
         Rotulos {
-            textos: Textos::new(),
+            textos: Textos::compartidos(),
             escala: 1.0,
             guardados: HashMap::new(),
         }

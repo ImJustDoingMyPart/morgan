@@ -296,7 +296,7 @@ fn correr(
         puntero: None,
         cursor: CursorShapeManager::bind(&globales, &qh).ok(),
         forma: None,
-        textos: Textos::new(),
+        textos: Textos::compartidos(),
         escena: Scene::new(),
         paleta: a.paleta,
         opacidad: a.opacidad,
