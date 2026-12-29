@@ -20,4 +20,5 @@ wgpu = "30"
 parley = "0.12"
 # Ya venía con parley y vello: se nombra para medir la tinta de un glifo.
 skrifa = "0.44"
+png = "0.18"
 futures-lite.workspace = true

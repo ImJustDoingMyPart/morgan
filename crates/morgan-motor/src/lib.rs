@@ -9,6 +9,8 @@ pub mod dibujante;
 #[path = "dibujante_vello.rs"]
 pub mod dibujante;
 #[cfg(feature = "vello-gpu")]
+mod emoji;
+#[cfg(feature = "vello-gpu")]
 pub mod escena;
 pub mod forma;
 pub mod gpu;

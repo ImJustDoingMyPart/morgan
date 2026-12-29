@@ -12,6 +12,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 use vello_gpu::{ImageSource, PaintType, TextureId, TextureRegion};
 
 use crate::Scene;
+use crate::emoji::Emojis;
 use crate::escena::{Forma, Paso, Tirada};
 use crate::kurbo::{Affine, Rect};
 use crate::peniko::{
@@ -36,6 +37,7 @@ pub struct Dibujante {
     recursos: vello_gpu::Resources,
     escena: vello_gpu::Scene,
     imagenes: Imagenes,
+    emojis: Emojis,
 }
 
 impl Dibujante {
@@ -56,6 +58,7 @@ impl Dibujante {
             recursos,
             escena: vello_gpu::Scene::new(1, 1),
             imagenes: Imagenes::default(),
+            emojis: Emojis::default(),
         }
     }
 
@@ -74,6 +77,7 @@ impl Dibujante {
             size: Some((lado(w)?, lado(h)?)),
             shrink: false,
         });
+        self.emojis.otro_cuadro();
         self.imagenes.soltar_sin_dueno();
         for paso in &escena.pasos {
             self.traducir(paso);
@@ -131,14 +135,7 @@ impl Dibujante {
                     self.escena.stroke_path(camino);
                 }
             }
-            Paso::Imagen { img, tr } => {
-                let Some(p) = self.imagen(img) else { return };
-                self.escena.set_transform(*tr);
-                self.escena.reset_paint_transform();
-                self.escena.set_paint(p);
-                let (w, h) = (f64::from(img.image.width), f64::from(img.image.height));
-                self.escena.fill_rect(&Rect::new(0.0, 0.0, w, h));
-            }
+            Paso::Imagen { img, tr } => self.dibujar_imagen(img, *tr),
             Paso::Glifos(t) => self.glifos(t),
             Paso::Capa {
                 regla,
@@ -202,20 +199,32 @@ impl Dibujante {
     }
 
     fn glifos(&mut self, t: &Tirada) {
-        if !self.pincel(t.tr, &t.pincel, None) {
+        // Los de color con degradados (COLRv1) pueden traer uno cónico, que sin la feature
+        // `gradient_sweep` es un pánico: quedan en blanco.
+        let datos = FontRef::from_index(t.fuente.data.data(), t.fuente.index).ok();
+        let de_color = datos
+            .as_ref()
+            .filter(|f| f.colr().is_ok())
+            .map(|f| f.color_glyphs());
+        let de_bits = datos.as_ref().filter(|f| !f.bitmap_strikes().is_empty());
+        let mut letras = Vec::with_capacity(t.glifos.len());
+        for g in &t.glifos {
+            let color = de_color.as_ref().is_some_and(|c| {
+                c.get_with_format(GlyphId::new(g.id), ColorGlyphFormat::ColrV1)
+                    .is_some()
+            });
+            if color {
+                continue;
+            }
+            match de_bits.and_then(|f| self.emojis.de(f, t, g)) {
+                Some((img, tr)) => self.dibujar_imagen(&ImageBrush::new(img), tr),
+                None => letras.push(*g),
+            }
+        }
+        if letras.is_empty() || !self.pincel(t.tr, &t.pincel, None) {
             return;
         }
         self.escena.set_fill_rule(t.regla);
-        // Los de color con degradados (COLRv1) pueden traer uno cónico, que sin la feature
-        // `gradient_sweep` es un pánico: quedan en blanco, como los de mapa de bits.
-        let datos = FontRef::from_index(t.fuente.data.data(), t.fuente.index).ok();
-        let de_color = datos.filter(|f| f.colr().is_ok()).map(|f| f.color_glyphs());
-        let glifos = t.glifos.iter().copied().filter(|g| {
-            de_color.as_ref().is_none_or(|c| {
-                c.get_with_format(GlyphId::new(g.id), ColorGlyphFormat::ColrV1)
-                    .is_none()
-            })
-        });
         // El error solo cuenta los glifos que no se pudieron dibujar; el resto ya está.
         let _ = self
             .escena
@@ -223,7 +232,16 @@ impl Dibujante {
             .font_size(t.tam)
             .normalized_coords(&t.coords)
             .hint(t.hint)
-            .fill_glyphs(glifos);
+            .fill_glyphs(letras.into_iter());
+    }
+
+    fn dibujar_imagen(&mut self, img: &ImageBrush, tr: Affine) {
+        let Some(p) = self.imagen(img) else { return };
+        self.escena.set_transform(tr);
+        self.escena.reset_paint_transform();
+        self.escena.set_paint(p);
+        let (w, h) = (f64::from(img.image.width), f64::from(img.image.height));
+        self.escena.fill_rect(&Rect::new(0.0, 0.0, w, h));
     }
 }
 
@@ -480,6 +498,44 @@ mod tests {
         let i = &gpu.dibujante.imagenes;
         assert_eq!((i.subidas, i.texturas.len()), (2, 1));
         assert!(!i.enlaces.contains(clave));
+    }
+
+    /// El selector de emoji recorre miles: lo que quedó de otros cuadros se suelta.
+    #[test]
+    fn los_emoji_guardados_tienen_tope() {
+        use crate::parley::{FontContext, LayoutContext, PositionedLayoutItem};
+        let mut gpu = Gpu::sin_display("prueba");
+        let (mut fuentes, mut ctx) = (FontContext::new(), LayoutContext::<()>::new());
+        let mut cuadro = |desde: u32| {
+            let texto: String = (desde..desde + 40).filter_map(char::from_u32).collect();
+            let mut l = ctx
+                .ranged_builder(&mut fuentes, &texto, 1.0, true)
+                .build(&texto);
+            l.break_all_lines(Some(60.0));
+            let mut s = Scene::new();
+            for linea in l.lines() {
+                for item in linea.items() {
+                    let PositionedLayoutItem::GlyphRun(g) = item else {
+                        continue;
+                    };
+                    s.draw_glyphs(g.run().font()).font_size(16.0).draw(
+                        Fill::NonZero,
+                        g.positioned_glyphs().map(|g| glifo::Glyph {
+                            id: g.id,
+                            x: g.x,
+                            y: g.y,
+                        }),
+                    );
+                }
+            }
+            pintar(&mut gpu, &s);
+            gpu.dibujante.imagenes.texturas.len()
+        };
+        for i in 0..12 {
+            let hay = cuadro(0x1F400 + 40 * i);
+            // Uno de más: las texturas se sueltan en el dibujo siguiente al de su imagen.
+            assert!(hay <= 128 + 2 * 40, "{hay} texturas en el cuadro {i}");
+        }
     }
 
     /// Una imagen imposible no se lleva el resto del cuadro.

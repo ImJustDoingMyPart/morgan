@@ -549,7 +549,26 @@ fn launcher(tema: &Tema) -> Vec<Captura> {
     let t0 = Instant::now();
     ui.armar(1.0, t0);
     ui.armar(1.0, t0 + Duration::from_secs(2));
-    vec![("launcher", ui.tam, escena(|s| ui.pintar(s, 1.0, 0.0)))]
+    let mut v = vec![("launcher", ui.tam, escena(|s| ui.pintar(s, 1.0, 0.0)))];
+    // El selector de emoji: los de color salen de la fuente.
+    let emoji = |vista| fila(None, vista, None, vec![], false);
+    ui.poner_lista(ListaLauncher {
+        texto: (1, 2),
+        version: 3,
+        filas: vec![
+            emoji("😀  cara sonriendo"),
+            emoji("❤️  corazón rojo"),
+            emoji("🇦🇷  bandera: Argentina"),
+            emoji("👩‍💻  programadora 🚀 con un emoji en el texto"),
+        ],
+        elegida: 0,
+        en_carpeta: false,
+        vaciar: None,
+    });
+    ui.armar(1.0, t0 + Duration::from_secs(3));
+    ui.armar(1.0, t0 + Duration::from_secs(6));
+    v.push(("launcher-emoji", ui.tam, escena(|s| ui.pintar(s, 1.0, 0.0))));
+    v
 }
 
 /// El de una app (la bandeja, el dock) y el de sistema.
