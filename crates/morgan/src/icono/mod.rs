@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use gio::prelude::*;
 use morgan_motor::color::Color;
-use morgan_motor::vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use morgan_motor::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 
 const PIXMAPS: &str = "/usr/share/pixmaps";
 /// Las que se pueden pasar a píxeles, en el orden de la especificación (sin XPM).

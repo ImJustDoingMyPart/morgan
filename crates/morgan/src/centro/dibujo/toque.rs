@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use morgan_motor::vello::kurbo::{Point, Rect};
+use morgan_motor::kurbo::{Point, Rect};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use super::avisos::{clave, duracion_limpiar};

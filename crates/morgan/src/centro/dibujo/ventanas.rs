@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::{Paleta, con_alfa};
 use morgan_motor::curva;
 use morgan_motor::forma::Borde;
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Rect};
-use morgan_motor::vello::peniko::{Fill, ImageData};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Rect};
+use morgan_motor::peniko::{Fill, ImageData};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use super::trazo::{self, Trazo};
@@ -120,7 +120,7 @@ fn cubrir(img: &ImageData, r: Rect) -> Rect {
     )
 }
 
-fn centrado(c: morgan_motor::vello::kurbo::Point, lado: f64) -> Rect {
+fn centrado(c: morgan_motor::kurbo::Point, lado: f64) -> Rect {
     Rect::new(c.x - lado / 2.0, c.y - lado / 2.0, c.x + lado / 2.0, c.y + lado / 2.0)
 }
 
@@ -594,7 +594,7 @@ impl VentanasUi {
         e.celdas = celdas
             .into_iter()
             .filter_map(|(i, r)| {
-                let r = (r + morgan_motor::vello::kurbo::Vec2::new(
+                let r = (r + morgan_motor::kurbo::Vec2::new(
                     viewport.x0 - scroll.round(),
                     viewport.y0,
                 ))

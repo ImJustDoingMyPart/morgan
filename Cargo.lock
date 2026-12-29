@@ -1617,7 +1617,6 @@ dependencies = [
  "smithay-client-toolkit",
  "toml",
  "toml_edit",
- "vello",
  "wayland-backend",
  "wayland-client",
  "zbus",

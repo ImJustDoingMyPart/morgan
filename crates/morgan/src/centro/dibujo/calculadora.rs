@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::{Color, Paleta, con_alfa};
 use morgan_motor::forma::{Borde, panel};
 use morgan_motor::texto;
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use super::ajustes::parejas;
@@ -390,7 +390,7 @@ impl CalculadoraUi {
             tr * Affine::translate((c.x0, c.y0)),
             escala,
         );
-        let fill = morgan_motor::vello::peniko::Fill::NonZero;
+        let fill = morgan_motor::peniko::Fill::NonZero;
         s.push_clip_layer(fill, tr, &self.vista_cinta);
         let base = tr
             * Affine::translate((

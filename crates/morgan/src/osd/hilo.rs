@@ -12,7 +12,7 @@ use morgan_motor::color::Paleta;
 use morgan_motor::forma::Borde;
 use morgan_motor::gpu::{GpuCompartida, Lienzo};
 use morgan_motor::texto::Textos;
-use morgan_motor::vello::Scene;
+use morgan_motor::Scene;
 use smithay_client_toolkit::compositor::{
     CompositorHandler, CompositorState, FrameCallbackData, Region,
 };

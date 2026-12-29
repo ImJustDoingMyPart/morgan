@@ -22,8 +22,8 @@ use morgan_motor::forma::menu::{
     BORDE_Y_RELLENO, BOTON_X, ENTRE, ENTRE_BLOQUES, FILA_X, FILA_Y, LISTA, MIN, PX, RADIO_FILA,
     TINTE_FILA, TINTE_RECUADRO,
 };
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use super::trazo::{self, Degrade, Trazo};

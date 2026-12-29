@@ -14,8 +14,8 @@ pub fn con_alfa(c: &Color, a: f32) -> Color {
     [c[0], c[1], c[2], a.clamp(0.0, 1.0)]
 }
 
-pub fn pincel(c: &Color) -> vello::peniko::Color {
-    vello::peniko::Color::new(*c)
+pub fn pincel(c: &Color) -> crate::peniko::Color {
+    crate::peniko::Color::new(*c)
 }
 
 /// Luminancia relativa sRGB (WCAG 2.1), de 0 (negro) a 1 (blanco).

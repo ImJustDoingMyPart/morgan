@@ -33,7 +33,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gio::prelude::*;
-use morgan_motor::vello::peniko::ImageData;
+use morgan_motor::peniko::ImageData;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
 use crate::centro::Centro;

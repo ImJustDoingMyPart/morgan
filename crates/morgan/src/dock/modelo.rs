@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use morgan_motor::vello::kurbo::Rect;
+use morgan_motor::kurbo::Rect;
 
 use crate::barra::modelo::etiqueta;
 use crate::compositor::{CambioVentanas, Cliente};

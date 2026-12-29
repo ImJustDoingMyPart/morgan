@@ -8,9 +8,9 @@ use morgan_motor::color::{Color, pincel};
 use morgan_motor::forma::{self, degrade_135, degrade_horizontal, sombra};
 use morgan_motor::parley::Layout;
 use morgan_motor::texto;
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect, RoundedRect, Shape};
-use morgan_motor::vello::peniko::{BlendMode, Fill, ImageData};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect, RoundedRect, Shape};
+use morgan_motor::peniko::{BlendMode, Fill, ImageData};
 
 pub enum Degrade {
     /// `linear-gradient(135deg, …)`: los cuadritos encendidos.
@@ -216,7 +216,7 @@ pub fn pintar(s: &mut Scene, trazos: &[Trazo], base: Affine, escala: f64) {
             } => {
                 let m = ancho / 2.0;
                 s.stroke(
-                    &morgan_motor::vello::kurbo::Stroke::new(*ancho),
+                    &morgan_motor::kurbo::Stroke::new(*ancho),
                     actual,
                     pincel(color),
                     None,
@@ -242,7 +242,7 @@ pub fn pintar(s: &mut Scene, trazos: &[Trazo], base: Affine, escala: f64) {
                 blur,
             } => {
                 // Como el `box-shadow` de GTK: solo por fuera de la caja.
-                let mut afuera = morgan_motor::vello::kurbo::BezPath::new();
+                let mut afuera = morgan_motor::kurbo::BezPath::new();
                 afuera.extend(r.inflate(2.0 * blur + 2.0, 2.0 * blur + 2.0).path_elements(0.1));
                 afuera.extend(RoundedRect::from_rect(*r, *radio).path_elements(0.1));
                 s.push_layer(Fill::EvenOdd, BlendMode::default(), 1.0, actual, &afuera);
@@ -256,7 +256,7 @@ pub fn pintar(s: &mut Scene, trazos: &[Trazo], base: Affine, escala: f64) {
                 a,
                 b,
             } => {
-                let mut marco = morgan_motor::vello::kurbo::BezPath::new();
+                let mut marco = morgan_motor::kurbo::BezPath::new();
                 marco.extend(RoundedRect::from_rect(*r, *radio).path_elements(0.1));
                 marco.extend(
                     RoundedRect::from_rect(r.inset(-ancho), (radio - ancho).max(0.0))

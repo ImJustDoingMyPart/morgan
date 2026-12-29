@@ -10,13 +10,13 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard};
 
-use vello::kurbo::Affine;
-use vello::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-use vello::wgpu::rwh::{
+use crate::kurbo::Affine;
+use crate::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use crate::wgpu::rwh::{
     DisplayHandle, HandleError, HasDisplayHandle, RawDisplayHandle, RawWindowHandle,
     WaylandDisplayHandle, WaylandWindowHandle,
 };
-use vello::wgpu::{self, util::TextureBlitter};
+use crate::wgpu::{self, util::TextureBlitter};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Proxy};
@@ -201,7 +201,7 @@ impl Gpu {
         escena: &Scene,
         vista: &wgpu::TextureView,
         (w, h): (u32, u32),
-        fondo: vello::peniko::Color,
+        fondo: crate::peniko::Color,
     ) -> bool {
         let params = RenderParams {
             base_color: fondo,
@@ -414,7 +414,7 @@ impl Lienzo {
             let v = tex.create_view(&Default::default());
             (tex, v)
         });
-        gpu.dibujar(escena, vista, (bw, bh), vello::peniko::Color::TRANSPARENT)
+        gpu.dibujar(escena, vista, (bw, bh), crate::peniko::Color::TRANSPARENT)
     }
 
     fn mostrar(&mut self, antes: impl FnOnce()) -> bool {
@@ -517,8 +517,8 @@ pub fn leer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vello::kurbo::Rect;
-    use vello::peniko::{Color, Fill};
+    use crate::kurbo::Rect;
+    use crate::peniko::{Color, Fill};
 
     fn resuelve(s: &Scene) -> bool {
         !s.encoding().resources.patches.is_empty()

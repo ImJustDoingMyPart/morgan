@@ -12,9 +12,9 @@ use morgan_motor::color::{Color, Paleta, con_alfa, pincel};
 use morgan_motor::forma::{Anillo, Borde, sombra, tarjeta};
 use morgan_motor::parley::Layout;
 use morgan_motor::texto::{self, Textos};
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect, RoundedRect};
-use morgan_motor::vello::peniko::{BlendMode, Fill, Gradient};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect, RoundedRect};
+use morgan_motor::peniko::{BlendMode, Fill, Gradient};
 
 use super::{Aviso, Cuerpo, es_glifo, porcentaje};
 

@@ -34,8 +34,8 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::Paleta;
 use morgan_motor::curva::{Revelado, Transicion};
 use morgan_motor::forma::{Borde, panel};
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Rect};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Rect};
 
 use super::vista::{
     BotonRepro, Contenido, Grupo, Iconos, ListaId, Nivel, NivelId, Reproductor, Tarjeta,
@@ -243,7 +243,7 @@ impl Hoja {
         self.trazos.extend(otra.trazos);
         self.trazos.push(Trazo::Fin);
         self.trazos.push(Trazo::Fin);
-        let mover = morgan_motor::vello::kurbo::Vec2::new(dx, dy);
+        let mover = morgan_motor::kurbo::Vec2::new(dx, dy);
         for (o, r) in otra.objetivos {
             let r = (r + mover).intersect(recorte);
             if r.width() > 0.0 && r.height() > 0.0 {
@@ -467,7 +467,7 @@ impl Ui {
         let tr = Affine::scale(escala) * Affine::translate((0.0, -b));
         panel(s, tr, &self.paleta, self.opacidad, self.panel(), self.borde);
         let v = self.ventana();
-        s.push_clip_layer(morgan_motor::vello::peniko::Fill::NonZero, tr, &v);
+        s.push_clip_layer(morgan_motor::peniko::Fill::NonZero, tr, &v);
         let base = tr * Affine::translate((v.x0, v.y0 - self.scroll.round()));
         trazo::pintar(s, &self.hoja.trazos, base, escala);
         s.pop_layer();

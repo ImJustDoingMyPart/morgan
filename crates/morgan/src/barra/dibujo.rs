@@ -26,9 +26,9 @@ use morgan_motor::forma::menu::{
 use morgan_motor::forma::{degrade_horizontal, marco};
 use morgan_motor::parley::Layout;
 use morgan_motor::texto::{self, Estilo, Textos, pt};
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect, RoundedRect};
-use morgan_motor::vello::peniko::{Fill, ImageBrush, ImageData};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect, RoundedRect};
+use morgan_motor::peniko::{Fill, ImageBrush, ImageData};
 
 use super::modelo::{self, Boton};
 use crate::compositor::Espacios;

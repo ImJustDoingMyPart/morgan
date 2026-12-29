@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use morgan_motor::color::{Color, con_alfa, mezclar};
 use morgan_motor::curva::bezier;
-use morgan_motor::vello::kurbo::Rect;
+use morgan_motor::kurbo::Rect;
 
 use super::armar::{CUADRO, revelar};
 use super::trazo::Trazo;
@@ -325,7 +325,7 @@ impl Ui {
         h.trazos.push(Trazo::escalar(r, escala));
         h.trazos.push(Trazo::mover(0.0, y));
         // Lo que responde de la de adelante (sus acciones) queda en su lugar.
-        let mover = morgan_motor::vello::kurbo::Vec2::new(0.0, y);
+        let mover = morgan_motor::kurbo::Vec2::new(0.0, y);
         for (o, r) in frente.objetivos {
             h.objetivos.push((o, r + mover));
         }
@@ -473,7 +473,7 @@ impl Ui {
                     let rc = Rect::new(x1 - CHICO, ri.y1 - 6.0 - CHICO, x1, ri.y1 - 6.0);
                     // `-gtk-icon-shadow: 0 1px 4px black`, con la forma de un círculo.
                     h.trazos.push(Trazo::Sombra {
-                        r: rc + morgan_motor::vello::kurbo::Vec2::new(0.0, 1.0),
+                        r: rc + morgan_motor::kurbo::Vec2::new(0.0, 1.0),
                         radio: CHICO / 2.0,
                         color: [0.0, 0.0, 0.0, 0.6],
                         spread: 0.0,

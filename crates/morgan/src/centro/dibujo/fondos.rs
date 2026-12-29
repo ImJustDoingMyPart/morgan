@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::{Paleta, con_alfa};
 use morgan_motor::forma::Borde;
 use morgan_motor::texto;
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Rect};
-use morgan_motor::vello::peniko::ImageData;
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Rect};
+use morgan_motor::peniko::ImageData;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 use smithay_client_toolkit::seat::keyboard::Keysym;
 

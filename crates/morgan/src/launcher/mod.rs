@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use gio::prelude::*;
 use morgan_ipc::ModoLauncher as Modo;
-use morgan_motor::vello::peniko::ImageData;
+use morgan_motor::peniko::ImageData;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
 use crate::aplicacion;

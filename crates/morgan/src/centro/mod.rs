@@ -107,7 +107,7 @@ struct Inner {
     generaciones: Cell<u64>,
     /// Las acciones de cada nivel, que no cambian mientras exista (un arrastre no se corta).
     niveles: RefCell<HashMap<NivelId, (vista::Id, Option<vista::Id>)>>,
-    caratulas: RefCell<HashMap<std::path::PathBuf, Option<morgan_motor::vello::peniko::ImageData>>>,
+    caratulas: RefCell<HashMap<std::path::PathBuf, Option<morgan_motor::peniko::ImageData>>>,
 
     abierto: Cell<bool>,
     al_abrir: Oyentes,
@@ -1179,7 +1179,7 @@ impl Centro {
     }
 
     /// La carátula (solo local), a 72 px; se guarda la última.
-    fn caratula(&self, p: &std::path::Path) -> Option<morgan_motor::vello::peniko::ImageData> {
+    fn caratula(&self, p: &std::path::Path) -> Option<morgan_motor::peniko::ImageData> {
         if let Some(c) = self.inner.caratulas.borrow().get(p) {
             return c.clone();
         }

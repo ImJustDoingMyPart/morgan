@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use morgan_motor::color::con_alfa;
-use morgan_motor::vello::kurbo::Rect;
+use morgan_motor::kurbo::Rect;
 
 use super::trazo::Trazo;
 use super::{Hoja, Ui};

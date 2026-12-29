@@ -17,9 +17,9 @@ use morgan_motor::curva::Transicion;
 use morgan_motor::forma::{Borde, degrade_135, panel, sombra};
 use morgan_motor::parley::Layout;
 use morgan_motor::texto::{self, Textos};
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect, RoundedRect};
-use morgan_motor::vello::peniko::Fill;
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect, RoundedRect};
+use morgan_motor::peniko::Fill;
 
 use super::modelo::{self, Clima, Pronostico};
 use crate::agenda::Evento;
@@ -212,7 +212,7 @@ impl Hoja {
         for b in &mut botones {
             let dy = ((alto_cab - b.caja.height()) / 2.0).floor();
             b.texto.y += dy;
-            b.caja = b.caja + morgan_motor::vello::kurbo::Vec2::new(0.0, dy);
+            b.caja = b.caja + morgan_motor::kurbo::Vec2::new(0.0, dy);
         }
         y += alto_cab + ENTRE;
 

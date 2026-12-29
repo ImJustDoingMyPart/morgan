@@ -1,9 +1,9 @@
 //! Una salida entera en una `Scene` de vello: el fondo y, encima, las tarjetas (`tarjetas.rs`)
 //! con la presencia de la salida del puntero.
 
-use vello::Scene;
-use vello::kurbo::{Affine, BezPath, Rect, RoundedRect};
-use vello::peniko::{BlendMode, Fill, ImageBrush, ImageData, ImageQuality};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, BezPath, Rect, RoundedRect};
+use morgan_motor::peniko::{BlendMode, Fill, ImageBrush, ImageData, ImageQuality};
 
 use crate::escena::*;
 use crate::tarjetas::{self, Cache};
@@ -119,8 +119,8 @@ pub(crate) fn anillo_bicolor(s: &mut Scene, tr: Affine, par: &[Color; 2], fuera:
     let radio = fuera.radii().top_left;
     let dentro = RoundedRect::new(BORDE, BORDE, w - BORDE, h - BORDE, radio - BORDE / 2.0);
     let mut anillo = BezPath::new();
-    anillo.extend(vello::kurbo::Shape::path_elements(&fuera, 0.1));
-    anillo.extend(vello::kurbo::Shape::path_elements(&dentro, 0.1));
+    anillo.extend(morgan_motor::kurbo::Shape::path_elements(&fuera, 0.1));
+    anillo.extend(morgan_motor::kurbo::Shape::path_elements(&dentro, 0.1));
     s.push_layer(Fill::EvenOdd, BlendMode::default(), 1.0, tr, &anillo);
     s.fill(Fill::NonZero, tr, pincel(&par[1]), None, &fuera.rect());
     let mut arriba = BezPath::new();

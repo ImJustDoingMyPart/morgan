@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use morgan_motor::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 
 use crate::dibujo::Fondo;
 use crate::escena::{Borde, Paleta};

@@ -8,9 +8,9 @@ use parley::{
     FontContext, FontFamily, FontStyle, FontWeight, Layout, LayoutContext, OverflowWrap,
     PositionedLayoutItem, StyleProperty,
 };
-use vello::Scene;
-use vello::kurbo::Affine;
-use vello::peniko::{Brush, Fill};
+use crate::Scene;
+use crate::kurbo::Affine;
+use crate::peniko::{Brush, Fill};
 
 use crate::color::Color;
 
@@ -366,7 +366,7 @@ pub fn dibujar_en(
 ) {
     dibujar_con(s, l, tr, |rol| {
         let c = color(rol);
-        vello::peniko::Color::new([c[0], c[1], c[2], c[3] * alfa]).into()
+        crate::peniko::Color::new([c[0], c[1], c[2], c[3] * alfa]).into()
     });
 }
 
@@ -392,7 +392,7 @@ pub fn dibujar_con(s: &mut Scene, l: &Layout<u8>, tr: Affine, pincel: impl Fn(u8
                 .brush(&c)
                 .draw(
                     Fill::NonZero,
-                    g.positioned_glyphs().map(|gl| vello::Glyph {
+                    g.positioned_glyphs().map(|gl| crate::Glyph {
                         id: gl.id,
                         x: gl.x,
                         y: gl.y,
@@ -403,7 +403,7 @@ pub fn dibujar_con(s: &mut Scene, l: &Layout<u8>, tr: Affine, pincel: impl Fn(u8
                 let y = f64::from(g.baseline() - m.underline_offset);
                 let x = f64::from(g.offset());
                 let alto = f64::from(m.underline_size.max(1.0)).round();
-                let r = vello::kurbo::Rect::new(
+                let r = crate::kurbo::Rect::new(
                     x,
                     y.round(),
                     x + f64::from(g.advance()),

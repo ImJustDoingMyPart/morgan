@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::Paleta;
 use morgan_motor::forma::Borde;
 use morgan_motor::gpu::{Gpu, leer};
-use morgan_motor::vello::{Scene, peniko, wgpu};
+use morgan_motor::{Scene, peniko, wgpu};
 
 use super::{Objetivo, Ui};
 use crate::centro::vista::{

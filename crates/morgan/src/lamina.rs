@@ -2,7 +2,7 @@
 //! los hilos de la barra y del centro.
 
 use morgan_motor::gpu::{GpuCompartida, Lienzo};
-use morgan_motor::vello::Scene;
+use morgan_motor::Scene;
 use smithay_client_toolkit::compositor::FrameCallbackData;
 use wayland_client::protocol::{wl_callback, wl_surface};
 use wayland_client::{Dispatch, QueueHandle};

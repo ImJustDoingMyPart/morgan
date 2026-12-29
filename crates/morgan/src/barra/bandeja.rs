@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use morgan_motor::color::{Color, Paleta};
-use morgan_motor::vello::peniko::ImageData;
+use morgan_motor::peniko::ImageData;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
 use super::dibujo::Icono;

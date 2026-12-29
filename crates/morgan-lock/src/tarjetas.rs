@@ -8,9 +8,9 @@
 
 use std::collections::HashMap;
 
-use vello::Scene;
-use vello::kurbo::{Affine, Circle, Rect, RoundedRect};
-use vello::peniko::{
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Circle, Rect, RoundedRect};
+use morgan_motor::peniko::{
     BlendMode, Blob, Fill, Gradient, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
 };
 

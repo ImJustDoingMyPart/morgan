@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::Paleta;
 use morgan_motor::forma::Borde;
 use morgan_motor::gpu::{GpuCompartida, Lienzo};
-use morgan_motor::vello::Scene;
+use morgan_motor::Scene;
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, Region};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::channel::{self, Sender};
@@ -134,8 +134,8 @@ pub enum Orden {
     VentanasReciente,
     /// Enfocar la elegida (se soltó `Mod` antes de mostrarse).
     VentanasConfirmar,
-    VentanasFoto(String, morgan_motor::vello::peniko::ImageData),
-    VentanasFondo(morgan_motor::vello::peniko::ImageData),
+    VentanasFoto(String, morgan_motor::peniko::ImageData),
+    VentanasFondo(morgan_motor::peniko::ImageData),
     VentanasCerrar,
 }
 

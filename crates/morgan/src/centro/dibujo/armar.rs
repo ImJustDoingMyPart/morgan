@@ -7,7 +7,7 @@ use morgan_motor::color::{Color, Paleta, con_alfa, contraste, luminancia, mezcla
 use morgan_motor::curva::Revelado;
 use morgan_motor::parley::Layout;
 use morgan_motor::texto;
-use morgan_motor::vello::kurbo::{Point, Rect};
+use morgan_motor::kurbo::{Point, Rect};
 
 use super::trazo::{Degrade, Trazo};
 use super::{ANCHO, ENTRE, Hoja, Objetivo, RADIO, Ui};

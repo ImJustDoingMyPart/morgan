@@ -20,9 +20,9 @@ use morgan_motor::color::{Color, Paleta, con_alfa, mezclar};
 use morgan_motor::curva::{Revelado, Transicion};
 use morgan_motor::forma::{Borde, panel};
 use morgan_motor::texto;
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect};
-use morgan_motor::vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect};
+use morgan_motor::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use super::campo::Entrada;
@@ -1455,7 +1455,7 @@ impl AjustesUi {
         panel(s, tr, &p, self.opacidad, self.caja, self.borde);
         trazo::pintar(s, &self.fijo.trazos, tr, escala);
         // El índice y la página, cada uno recortado a lo suyo y corrido por su scroll.
-        let fill = morgan_motor::vello::peniko::Fill::NonZero;
+        let fill = morgan_motor::peniko::Fill::NonZero;
         s.push_clip_layer(fill, tr, &self.vista_indice);
         let base = tr
             * Affine::translate((
@@ -1481,7 +1481,7 @@ impl AjustesUi {
         if alfa < 1.0 {
             s.push_layer(
                 fill,
-                morgan_motor::vello::peniko::BlendMode::default(),
+                morgan_motor::peniko::BlendMode::default(),
                 alfa,
                 tr,
                 &self.vista_pagina,

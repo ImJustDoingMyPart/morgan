@@ -15,7 +15,7 @@ use morgan_motor::gpu::{Gpu, Lienzo};
 use smithay_client_toolkit::reexports::calloop::channel::{self, Channel, Sender};
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopSignal};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
-use vello::Scene;
+use morgan_motor::Scene;
 use wayland_client::protocol::{wl_callback, wl_surface::WlSurface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
@@ -445,12 +445,12 @@ mod tests {
             1.0,
             t,
         );
-        let tex = gpu.textura(w, h, vello::wgpu::TextureUsages::COPY_SRC);
+        let tex = gpu.textura(w, h, morgan_motor::wgpu::TextureUsages::COPY_SRC);
         assert!(gpu.dibujar(
             &escena,
             &tex.create_view(&Default::default()),
             (w, h),
-            vello::peniko::Color::BLACK,
+            morgan_motor::peniko::Color::BLACK,
         ));
         let px = morgan_motor::gpu::leer(&gpu.device, &gpu.cola, &tex, w, h).unwrap();
         let f = std::io::BufWriter::new(std::fs::File::create(ruta).unwrap());

@@ -16,7 +16,7 @@ use morgan_motor::forma::Borde;
 use morgan_motor::gpu::{GpuCompartida, Lienzo};
 use morgan_motor::parley::Layout;
 use morgan_motor::texto::Textos;
-use morgan_motor::vello::Scene;
+use morgan_motor::Scene;
 use smithay_client_toolkit::compositor::{
     CompositorHandler, CompositorState, Region,
 };
@@ -743,7 +743,7 @@ impl Hilo {
                     c.lamina.sucio = true;
                     let sigue =
                         c.hoja.as_ref().and_then(|h| h.caja(o)).is_some_and(|r| {
-                            r.contains(morgan_motor::vello::kurbo::Point::new(x, y))
+                            r.contains(morgan_motor::kurbo::Point::new(x, y))
                         });
                     if sigue && button == BTN_IZQUIERDO {
                         self.cal.tocar(o);
@@ -773,7 +773,7 @@ impl Hilo {
         let bajo = lugar.as_ref().and_then(|l| l.bajo(x, y));
         let en_cajon = lugar.as_ref().is_some_and(|l| {
             l.cajon
-                .contains(morgan_motor::vello::kurbo::Point::new(x, y))
+                .contains(morgan_motor::kurbo::Point::new(x, y))
         });
         match e.kind {
             PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {

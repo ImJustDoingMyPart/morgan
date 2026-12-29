@@ -16,9 +16,9 @@ use std::time::Instant;
 use morgan_motor::color::{Color, Paleta, con_alfa};
 use morgan_motor::forma::{Anillo, Borde, tarjeta};
 use morgan_motor::parley::Layout;
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Point, Rect, Vec2};
-use morgan_motor::vello::peniko::{BlendMode, Fill, ImageData};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Point, Rect, Vec2};
+use morgan_motor::peniko::{BlendMode, Fill, ImageData};
 
 use super::armar::pista;
 use super::avisos::tam_previa_en;
@@ -824,12 +824,12 @@ mod tests {
     fn el_icono_tiene_el_mismo_aire_por_los_cuatro_lados() {
         let mut a = aviso(5, &[]);
         a.imagen = Some(ImageData {
-            data: morgan_motor::vello::peniko::Blob::new(std::sync::Arc::new(vec![
+            data: morgan_motor::peniko::Blob::new(std::sync::Arc::new(vec![
                 0u8;
                 4 * 24 * 24
             ])),
-            format: morgan_motor::vello::peniko::ImageFormat::Rgba8,
-            alpha_type: morgan_motor::vello::peniko::ImageAlphaType::Alpha,
+            format: morgan_motor::peniko::ImageFormat::Rgba8,
+            alpha_type: morgan_motor::peniko::ImageAlphaType::Alpha,
             width: 24,
             height: 24,
         });

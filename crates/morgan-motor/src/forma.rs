@@ -1,8 +1,8 @@
 //! Las formas de la hoja de GTK que se repiten: el `box-shadow` y la caja de los paneles.
 
-use vello::Scene;
-use vello::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape, Vec2};
-use vello::peniko::{BlendMode, Compose, Fill, Gradient, ImageBrush, ImageData, Mix};
+use crate::Scene;
+use crate::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape, Vec2};
+use crate::peniko::{BlendMode, Compose, Fill, Gradient, ImageBrush, ImageData, Mix};
 
 use crate::color::{Color, Paleta, con_alfa, mezclar, pincel};
 

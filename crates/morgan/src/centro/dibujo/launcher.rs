@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::{Color, Paleta, con_alfa, mezclar};
 use morgan_motor::forma::{Borde, panel};
 use morgan_motor::texto;
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Rect};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Rect};
 use smithay_client_toolkit::seat::keyboard::Keysym;
 
 use super::Rotulos;

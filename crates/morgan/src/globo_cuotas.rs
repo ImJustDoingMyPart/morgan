@@ -11,13 +11,13 @@ use morgan_motor::forma::menu::{
 };
 use morgan_motor::parley::Layout;
 use morgan_motor::texto::{self, Textos};
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, Rect, RoundedRect};
-use morgan_motor::vello::peniko::Fill;
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, Rect, RoundedRect};
+use morgan_motor::peniko::Fill;
 
 use crate::cuotas::{Marca, Vista};
-use morgan_motor::vello::kurbo::Point;
-use morgan_motor::vello::peniko::{Brush, Gradient};
+use morgan_motor::kurbo::Point;
+use morgan_motor::peniko::{Brush, Gradient};
 
 /// El pincel del logo de un agente (`l`, su glifo armado): en `error` bajo el umbral; si no, el
 /// color de su marca o, sin marca, `base`. Todo con `alfa` encima (lo que descansa, lo atenuado).

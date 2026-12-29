@@ -10,9 +10,9 @@ use morgan_motor::forma::menu::{
 use morgan_motor::forma::{self, Anillo, Borde, degrade_horizontal, marco, tarjeta};
 use morgan_motor::parley::Layout;
 use morgan_motor::texto::{self, Textos};
-use morgan_motor::vello::Scene;
-use morgan_motor::vello::kurbo::{Affine, BezPath, Circle, Rect, RoundedRect, Shape};
-use morgan_motor::vello::peniko::{BlendMode, Fill, ImageData};
+use morgan_motor::Scene;
+use morgan_motor::kurbo::{Affine, BezPath, Circle, Rect, RoundedRect, Shape};
+use morgan_motor::peniko::{BlendMode, Fill, ImageData};
 
 use super::modelo::{
     ALTO_MARCAS, ALTO_PUNTO, Disposicion, ENTRE_CELDA_Y_MARCAS, ICONO, Marca, Pieza, RAYA_FOCO, marcas_en,

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use crate::compositor::Salida;
-use morgan_motor::vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use morgan_motor::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 
 static ESCALA: AtomicI32 = AtomicI32::new(1);
 /// El ancho y el alto de la salida más grande, en píxeles, en una sola palabra.

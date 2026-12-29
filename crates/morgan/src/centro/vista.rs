@@ -3,7 +3,7 @@
 //! hacer con él. Lo que es solo de la vista (qué lista está abierta, el foco, lo escrito en un
 //! campo, un arrastre) lo lleva el hilo del centro.
 
-use morgan_motor::vello::peniko::ImageData;
+use morgan_motor::peniko::ImageData;
 
 /// Una acción registrada en el hilo de GTK.
 pub type Id = u64;
