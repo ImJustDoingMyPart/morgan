@@ -8,7 +8,7 @@
 //! guardadas: tira el atlas, pero sigue creyendo que están, y salen transparentes hasta que se
 //! vuelvan a subir (linebender/vello#1948, abierto). [`con_imagen`] evita que exista ese cuadro.
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard};
 
 use vello::kurbo::Affine;
 use vello::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
@@ -21,6 +21,28 @@ use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene}
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Proxy};
 
+/// Quién puede estar mandando trabajo a la placa. `configure` espera a que quede ociosa y
+/// falla si en el medio otro hilo le manda algo (lo que venga después entra en pánico): los
+/// envíos lo toman como lectores, que no se frenan entre sí, y `configure` en exclusiva.
+#[derive(Default)]
+struct Envios(RwLock<()>);
+
+impl Envios {
+    fn enviar(&self) -> RwLockReadGuard<'_, ()> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn configurar(
+        &self,
+        superficie: &wgpu::Surface,
+        device: &wgpu::Device,
+        config: &wgpu::SurfaceConfiguration,
+    ) {
+        let _solo = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        superficie.configure(device, config);
+    }
+}
+
 pub struct Gpu {
     /// Quién avisa en los mensajes de error (`morgan`, `morgan-lock`).
     pub quien: &'static str,
@@ -29,6 +51,7 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub cola: wgpu::Queue,
     pub vello: Renderer,
+    envios: Arc<Envios>,
     /// Por formato de superficie (casi siempre uno solo).
     copiar: Vec<(wgpu::TextureFormat, Arc<TextureBlitter>)>,
     /// Lo que se le suma a una escena sin nada que vello resuelva aparte; ver [`con_imagen`].
@@ -138,6 +161,7 @@ impl Gpu {
             device,
             cola,
             vello,
+            envios: Arc::default(),
             copiar: Vec::new(),
             invisible: pixel_invisible(),
             con_invisible: Scene::new(),
@@ -186,6 +210,7 @@ impl Gpu {
             antialiasing_method: AaConfig::Area,
         };
         let escena = con_imagen(escena, &self.invisible, &mut self.con_invisible);
+        let _envio = self.envios.enviar();
         match self
             .vello
             .render_to_texture(&self.device, &self.cola, escena, vista, &params)
@@ -243,6 +268,7 @@ pub struct Lienzo {
     device: wgpu::Device,
     cola: wgpu::Queue,
     copiar: Arc<TextureBlitter>,
+    envios: Arc<Envios>,
 }
 
 impl Lienzo {
@@ -318,6 +344,7 @@ impl Lienzo {
             device: gpu.device.clone(),
             cola: gpu.cola.clone(),
             copiar,
+            envios: gpu.envios.clone(),
         })
     }
 
@@ -373,7 +400,8 @@ impl Lienzo {
             self.escala = escala;
             self.config.width = bw;
             self.config.height = bh;
-            self.superficie.configure(&self.device, &self.config);
+            self.envios
+                .configurar(&self.superficie, &self.device, &self.config);
             self.textura = None;
         }
         Some((bw, bh))
@@ -397,7 +425,8 @@ impl Lienzo {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.superficie.configure(&self.device, &self.config);
+                self.envios
+                    .configurar(&self.superficie, &self.device, &self.config);
                 return false;
             }
             _ => return false,
@@ -417,6 +446,8 @@ impl Lienzo {
             ..Default::default()
         });
         self.copiar.copy(&self.device, &mut enc, vista, &destino);
+        // `present` también manda trabajo.
+        let _envio = self.envios.enviar();
         self.cola.submit([enc.finish()]);
         antes();
         self.cola.present(marco);
