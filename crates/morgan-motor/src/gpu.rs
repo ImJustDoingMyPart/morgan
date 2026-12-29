@@ -195,6 +195,51 @@ impl Gpu {
         Gpu::textura_de(&self.device, w, h, uso)
     }
 
+    /// Lo que pasa el lienzo a una superficie de `formato`.
+    fn copiadora(&mut self, formato: wgpu::TextureFormat) -> Arc<TextureBlitter> {
+        if let Some((_, b)) = self.copiar.iter().find(|(f, _)| *f == formato) {
+            return b.clone();
+        }
+        let b = Arc::new(
+            wgpu::util::TextureBlitterBuilder::new(&self.device, formato)
+                .blend_state(wgpu::BlendState::ALPHA_BLENDING)
+                .build(),
+        );
+        self.copiar.push((formato, b.clone()));
+        b
+    }
+
+    /// Los píxeles (RGBA) de `escena` como se ve en pantalla sobre cada uno de `fondos`, lisos y
+    /// opacos: dibujada en un lienzo transparente y copiada con la mezcla de las superficies.
+    /// Para las pruebas.
+    pub fn sobre(
+        &mut self,
+        escena: &Scene,
+        (w, h): (u32, u32),
+        fondos: &[crate::peniko::Color],
+    ) -> Option<Vec<Vec<u8>>> {
+        let lienzo = self.textura(w, h, wgpu::TextureUsages::TEXTURE_BINDING);
+        let vista = lienzo.create_view(&Default::default());
+        if !self.dibujar(escena, &vista, (w, h), crate::peniko::Color::TRANSPARENT) {
+            return None;
+        }
+        let copiar = self.copiadora(wgpu::TextureFormat::Rgba8Unorm);
+        fondos
+            .iter()
+            .map(|f| {
+                let uso = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+                let tex = self.textura(w, h, uso);
+                let destino = tex.create_view(&Default::default());
+                let [r, g, b, a] = f.components.map(f64::from);
+                let mut enc = self.device.create_command_encoder(&Default::default());
+                limpiar(&mut enc, &destino, wgpu::Color { r, g, b, a });
+                copiar.copy(&self.device, &mut enc, &vista, &destino);
+                self.cola.submit([enc.finish()]);
+                leer(&self.device, &self.cola, &tex, w, h)
+            })
+            .collect()
+    }
+
     /// `escena` en `vista`, sobre `fondo`.
     pub fn dibujar(
         &mut self,
@@ -313,18 +358,7 @@ impl Lienzo {
         } else {
             wgpu::PresentMode::Fifo
         };
-        let copiar = match gpu.copiar.iter().find(|(f, _)| *f == formato) {
-            Some((_, b)) => b.clone(),
-            None => {
-                let b = Arc::new(
-                    wgpu::util::TextureBlitterBuilder::new(&gpu.device, formato)
-                        .blend_state(wgpu::BlendState::ALPHA_BLENDING)
-                        .build(),
-                );
-                gpu.copiar.push((formato, b.clone()));
-                b
-            }
-        };
+        let copiar = gpu.copiadora(formato);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: formato,
@@ -433,18 +467,7 @@ impl Lienzo {
         };
         let destino = marco.texture.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &destino,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
+        limpiar(&mut enc, &destino, wgpu::Color::TRANSPARENT);
         self.copiar.copy(&self.device, &mut enc, vista, &destino);
         // `present` también manda trabajo.
         let _envio = self.envios.enviar();
@@ -453,6 +476,21 @@ impl Lienzo {
         self.cola.present(marco);
         true
     }
+}
+
+fn limpiar(enc: &mut wgpu::CommandEncoder, vista: &wgpu::TextureView, color: wgpu::Color) {
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: vista,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(color),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
 }
 
 /// Los píxeles de `tex` (RGBA8, `COPY_SRC`), sin el relleno de fila que pide la GPU.

@@ -67,6 +67,8 @@ mod setup_parar;
 mod sistema;
 mod sol;
 mod sonidos;
+#[cfg(test)]
+mod capturas;
 mod teclas;
 mod tema;
 mod toasts;

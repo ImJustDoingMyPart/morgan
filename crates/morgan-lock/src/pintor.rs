@@ -456,6 +456,8 @@ mod tests {
         let f = std::io::BufWriter::new(std::fs::File::create(ruta).unwrap());
         let mut enc = png::Encoder::new(f, w, h);
         enc.set_color(png::ColorType::Rgba);
+        // Sin filtro: el comparador de capturas lee las filas tal cual.
+        enc.set_filter(png::Filter::NoFilter);
         enc.write_header().unwrap().write_image_data(&px).unwrap();
     }
 }

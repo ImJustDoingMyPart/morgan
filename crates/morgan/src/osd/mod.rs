@@ -4,7 +4,7 @@
 //! La forma es la del centro de control, para que pasar de un aviso a otro cambie el contenido
 //! y no la caja. Todos miden lo mismo: un ancho fijo, acotado a la salida, y dos renglones.
 
-mod dibujo;
+pub(crate) mod dibujo;
 mod hilo;
 
 use morgan_motor::color::Paleta;

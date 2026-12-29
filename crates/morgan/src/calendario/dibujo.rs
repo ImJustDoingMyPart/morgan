@@ -45,7 +45,17 @@ pub enum Orden {
     Eventos(Vec<Evento>),
 }
 
+#[cfg(test)]
+thread_local! {
+    /// El día de hoy de las capturas de referencia, que no pueden cambiar de un día al otro.
+    pub static HOY_FIJO: std::cell::Cell<Option<Dia>> = const { std::cell::Cell::new(None) };
+}
+
 pub fn hoy() -> Dia {
+    #[cfg(test)]
+    if let Some(d) = HOY_FIJO.get() {
+        return d;
+    }
     let h = glib::DateTime::now_local().expect("reloj local");
     (h.year(), h.month(), h.day_of_month())
 }

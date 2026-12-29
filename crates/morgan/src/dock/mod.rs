@@ -11,7 +11,7 @@
 //! porque cada cosa está siempre en el mismo lugar. El uso se cuenta por ventana abierta, venga
 //! de donde venga (`dock-usos`); la primera vez arranca de lo que ya contó el launcher.
 
-mod dibujo;
+pub(crate) mod dibujo;
 mod hilo;
 pub mod modelo;
 

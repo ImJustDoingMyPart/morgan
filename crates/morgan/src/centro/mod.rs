@@ -7,7 +7,7 @@
 
 mod acciones;
 mod bt;
-mod dibujo;
+pub(crate) mod dibujo;
 mod ecualizador;
 pub mod hilo;
 pub mod lista;
