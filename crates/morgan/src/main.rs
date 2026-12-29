@@ -106,6 +106,16 @@ fn main() -> ExitCode {
         Some(otro) => return ayuda::desconocido(otro),
         None => {}
     }
+    // Antes de crear hilos. glibc abre una reserva de memoria por hilo y no devuelve todo lo
+    // liberado; lo grande (desde 128 KB) se pide aparte para que vuelva al soltarlo. En código
+    // y no como variables de entorno, que heredarían las apps lanzadas.
+    #[cfg(target_env = "gnu")]
+    // SAFETY: `mallopt` solo cambia ajustes del asignador; todavía hay un solo hilo.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
+    }
     // Evita intentos fallidos de conexión a at-spi en canberra y GTK.
     unsafe {
         std::env::set_var("NO_AT_BRIDGE", "1");

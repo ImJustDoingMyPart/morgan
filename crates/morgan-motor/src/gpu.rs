@@ -589,6 +589,20 @@ mod tests {
         assert_ne!(solos[0], solos[1]);
     }
 
+    /// El pánico saca al proceso (la guardia de morgan); hasta entonces nadie queda esperando.
+    #[test]
+    fn un_panico_con_el_candado_tomado_no_traba_a_los_demas() {
+        let gpu = GpuCompartida::de(Gpu::sin_display("prueba"));
+        let otra = gpu.clone();
+        let caido = std::thread::spawn(move || {
+            let _tomada = otra.tomar();
+            panic!("a propósito"); // no-tr
+        })
+        .join();
+        assert!(caido.is_err());
+        pintado(&gpu, Color::WHITE);
+    }
+
     #[test]
     fn una_escena_con_imagen_pasa_sin_copiarse() {
         let invisible = pixel_invisible();
