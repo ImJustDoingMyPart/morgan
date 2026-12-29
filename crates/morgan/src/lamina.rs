@@ -7,8 +7,7 @@ use smithay_client_toolkit::compositor::FrameCallbackData;
 use wayland_client::protocol::{wl_callback, wl_surface};
 use wayland_client::{Dispatch, QueueHandle};
 
-/// Con `MORGAN_CUADROS`, cada cuadro presentado se anota con su hilo y su instante
-/// (`dev/traba` los cuenta).
+/// Con `MORGAN_CUADROS`, cada cuadro presentado se anota ([`anotar`]).
 static CUADROS: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var_os("MORGAN_CUADROS").is_some());
 
@@ -17,6 +16,22 @@ pub fn ahora_us() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_micros())
+}
+
+/// El hilo, el instante y lo que tardó en esperar la GPU, preparar y mandar el cuadro que `lienzo`
+/// acaba de presentar, en microsegundos (`dev/traba` y las medidas los leen).
+pub fn anotar(lienzo: &Lienzo) {
+    if *CUADROS {
+        let t = lienzo.tiempos;
+        eprintln!(
+            "morgan: cuadro {} {} {} {} {}",
+            std::thread::current().name().unwrap_or("?"),
+            ahora_us(),
+            t.espera.as_micros(),
+            t.preparacion.as_micros(),
+            t.render.as_micros()
+        );
+    }
 }
 
 pub struct Lamina {
@@ -59,14 +74,7 @@ impl Lamina {
         }) {
             self.esperando = true;
             self.sucio = false;
-            if *CUADROS {
-                let hilo = std::thread::current();
-                eprintln!(
-                    "morgan: cuadro {} {}",
-                    hilo.name().unwrap_or("?"),
-                    ahora_us()
-                );
-            }
+            anotar(lienzo);
         }
     }
 

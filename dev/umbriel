@@ -3,7 +3,8 @@
 #
 #   dev/umbriel arrancar          levanta Umbriel sin ventana (backend headless de wlroots) con
 #                                 bus de sesión propio y una salida del tamaño del monitor real
-#                                 (o MORGAN_MODO=1366x768 y MORGAN_ESCALA=1.5, para probar otras)
+#                                 (o MORGAN_MODO=1366x768, MORGAN_ESCALA=1.5 y MORGAN_HZ=300,
+#                                 para probar otras; de fábrica, 60 Hz)
 #   dev/umbriel ejecutar CMD...   corre CMD adentro (hereda su WAYLAND_DISPLAY y su bus)
 #   dev/umbriel morgan            (re)arranca adentro el morgan de target/debug, con comandos de
 #                                 mentira para lo que toca la sesión real
@@ -65,7 +66,7 @@ mod_key = "Super"
 show_cheatsheet = false
 
 [output.HEADLESS-1]
-mode = "$modo@60"
+mode = "$modo@${MORGAN_HZ:-60}"
 scale = $escala
 
 [keybinds]

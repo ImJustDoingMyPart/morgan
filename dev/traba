@@ -52,7 +52,7 @@ for l in lineas:
     p = l.split()
     if len(p) == 4 and p[:2] == ["morgan:", "traba"]:
         ventana = (int(p[2]), int(p[3]))
-    elif len(p) == 4 and p[:2] == ["morgan:", "cuadro"] and p[2] == "morgan-centro":
+    elif len(p) >= 4 and p[:2] == ["morgan:", "cuadro"] and p[2] == "morgan-centro":
         cuadros.append(int(p[3]))
 if ventana is None:
     sys.exit("traba: morgan no anotó la traba (¿corre con MORGAN_DEV?)")

@@ -5,6 +5,7 @@
 //! `PreMultiplied`, para que lo transparente deje ver lo de atrás).
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard};
+use std::time::{Duration, Instant};
 
 use crate::Scene;
 use crate::dibujante::{Dibujante, MEZCLA, USO};
@@ -38,6 +39,17 @@ impl Envios {
     }
 }
 
+/// Lo que tardó un dibujo, en CPU: con `MORGAN_CUADROS`, morgan lo anota (`lamina.rs`).
+#[derive(Clone, Copy, Default)]
+pub struct Tiempos {
+    /// Esperando a que otro hilo suelte la GPU.
+    pub espera: Duration,
+    /// Traduciendo la escena.
+    pub preparacion: Duration,
+    /// Armando los comandos y mandándolos.
+    pub render: Duration,
+}
+
 pub struct Gpu {
     /// Quién avisa en los mensajes de error (`morgan`, `morgan-lock`).
     pub quien: &'static str,
@@ -46,6 +58,8 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub cola: wgpu::Queue,
     pub dibujante: Dibujante,
+    /// Del último dibujo.
+    pub tiempos: Tiempos,
     envios: Arc<Envios>,
     /// Por formato de superficie (casi siempre uno solo).
     copiar: Vec<(wgpu::TextureFormat, Arc<TextureBlitter>)>,
@@ -121,6 +135,7 @@ impl Gpu {
             device,
             cola,
             dibujante,
+            tiempos: Tiempos::default(),
             envios: Arc::default(),
             copiar: Vec::new(),
         })
@@ -209,9 +224,18 @@ impl Gpu {
         tam: (u32, u32),
         fondo: crate::peniko::Color,
     ) -> bool {
+        let desde = Instant::now();
         let _envio = self.envios.enviar();
+        let espera = desde.elapsed();
         match self.dibujante.dibujar(escena, vista, tam, fondo) {
-            Ok(()) => true,
+            Ok(preparacion) => {
+                self.tiempos = Tiempos {
+                    espera,
+                    preparacion,
+                    render: desde.elapsed() - espera - preparacion,
+                };
+                true
+            }
             Err(e) => {
                 eprintln!("{}: dibujar: {e}", self.quien);
                 false
@@ -259,6 +283,8 @@ pub struct Lienzo {
     superficie: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     escala: i32,
+    /// Del último dibujo, con lo que esperó a la GPU compartida.
+    pub tiempos: Tiempos,
     textura: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// De la GPU con la que se armó: presentar no la necesita.
     device: wgpu::Device,
@@ -325,6 +351,7 @@ impl Lienzo {
             superficie,
             config,
             escala: 1,
+            tiempos: Tiempos::default(),
             textura: None,
             device: gpu.device.clone(),
             cola: gpu.cola.clone(),
@@ -364,7 +391,12 @@ impl Lienzo {
         let Some(tam) = self.preparar(wl, tam, escala) else {
             return false;
         };
-        let dibujado = self.dibujar(&mut gpu.tomar(), escena, tam);
+        let desde = Instant::now();
+        let mut gpu = gpu.tomar();
+        let espera = desde.elapsed();
+        let dibujado = self.dibujar(&mut gpu, escena, tam);
+        drop(gpu);
+        self.tiempos.espera += espera;
         dibujado && self.mostrar(antes)
     }
 
@@ -399,7 +431,9 @@ impl Lienzo {
             let v = tex.create_view(&Default::default());
             (tex, v)
         });
-        gpu.dibujar(escena, vista, (bw, bh), crate::peniko::Color::TRANSPARENT)
+        let dibujado = gpu.dibujar(escena, vista, (bw, bh), crate::peniko::Color::TRANSPARENT);
+        self.tiempos = gpu.tiempos;
+        dibujado
     }
 
     fn mostrar(&mut self, antes: impl FnOnce()) -> bool {

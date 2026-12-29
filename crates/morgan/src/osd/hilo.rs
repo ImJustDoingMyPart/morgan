@@ -274,6 +274,7 @@ impl Hilo {
             }) {
                 v.esperando = true;
                 v.sucio = false;
+                crate::lamina::anotar(lienzo);
             }
         }
         let _ = self.conn.flush();

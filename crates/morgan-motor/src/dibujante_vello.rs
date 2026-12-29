@@ -5,6 +5,8 @@
 //! transparentes hasta que se vuelvan a subir (linebender/vello#1948, abierto). [`con_imagen`]
 //! evita que exista ese cuadro.
 
+use std::time::Duration;
+
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
 
 use crate::kurbo::Affine;
@@ -44,14 +46,15 @@ impl Dibujante {
         }
     }
 
-    /// `escena` en `vista` (`Rgba8Unorm`), sobre `fondo`. Manda trabajo a la placa.
+    /// `escena` en `vista` (`Rgba8Unorm`), sobre `fondo`. Manda trabajo a la placa. Devuelve lo
+    /// que tardó en preparar la escena: acá, nada.
     pub fn dibujar(
         &mut self,
         escena: &Scene,
         vista: &wgpu::TextureView,
         (w, h): (u32, u32),
         fondo: Color,
-    ) -> Result<(), String> {
+    ) -> Result<Duration, String> {
         let params = RenderParams {
             base_color: fondo,
             width: w,
@@ -61,7 +64,8 @@ impl Dibujante {
         let escena = con_imagen(escena, &self.invisible, &mut self.con_invisible);
         self.vello
             .render_to_texture(&self.device, &self.cola, escena, vista, &params)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        Ok(Duration::ZERO)
     }
 }
 

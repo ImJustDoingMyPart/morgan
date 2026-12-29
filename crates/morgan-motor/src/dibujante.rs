@@ -4,6 +4,7 @@
 //! Entrega los colores premultiplicados.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use skrifa::color::ColorGlyphFormat;
 use skrifa::raw::TableProvider;
@@ -58,14 +59,16 @@ impl Dibujante {
         }
     }
 
-    /// `escena` en `vista` (`Rgba8Unorm`), sobre `fondo`. Manda trabajo a la placa.
+    /// `escena` en `vista` (`Rgba8Unorm`), sobre `fondo`. Manda trabajo a la placa. Devuelve lo
+    /// que tardó en traducir la escena.
     pub fn dibujar(
         &mut self,
         escena: &Scene,
         vista: &wgpu::TextureView,
         (w, h): (u32, u32),
         fondo: Color,
-    ) -> Result<(), String> {
+    ) -> Result<Duration, String> {
+        let desde = Instant::now();
         let lado = |v: u32| u16::try_from(v).map_err(|_| format!("{w}×{h} no entra"));
         self.escena.reset_with(vello_gpu::ResetOptions {
             size: Some((lado(w)?, lado(h)?)),
@@ -75,6 +78,7 @@ impl Dibujante {
         for paso in &escena.pasos {
             self.traducir(paso);
         }
+        let preparacion = desde.elapsed();
         let mut enc = self.device.create_command_encoder(&Default::default());
         let mut opciones = vello_gpu::RenderOptions::default();
         opciones.target_init =
@@ -92,7 +96,7 @@ impl Dibujante {
         );
         // También si falló: el renderer cuenta con que lo que ya anotó se mande.
         self.cola.submit([enc.finish()]);
-        r.map_err(|e| e.to_string())
+        r.map(|()| preparacion).map_err(|e| e.to_string())
     }
 
     fn traducir(&mut self, paso: &Paso) {
