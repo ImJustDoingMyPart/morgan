@@ -160,7 +160,7 @@ impl Trazo {
     }
 }
 
-/// Cómo se apila lo abierto al pintar: una transformación y si abrió una capa de vello.
+/// Cómo se apila lo abierto al pintar: una transformación y si abrió una capa.
 struct Nivel {
     tr: Affine,
     capa: bool,

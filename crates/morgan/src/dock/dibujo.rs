@@ -1,4 +1,4 @@
-//! El dock y su globo en una `Scene` de vello: la tarjeta de las otras superficies, los íconos
+//! El dock y su globo en una `Scene` del motor: la tarjeta de las otras superficies, los íconos
 //! de las apps y sus marcas; el globo, con el marco y las medidas del menú de la bandeja.
 
 use morgan_motor::color::{Color, Paleta, con_alfa, pincel};

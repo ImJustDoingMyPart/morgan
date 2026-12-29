@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-A desktop shell for [Umbriel](https://github.com/noctalia-dev/umbriel), written in Rust and drawn by its own engine (vello on wgpu): bar,
+A desktop shell for [Umbriel](https://github.com/noctalia-dev/umbriel), written in Rust and drawn by its own engine (vello_gpu on wgpu): bar,
 control center, notifications, launcher, OSD, lock screen and idle, in one process that
 shares one look. It also runs on [Hyprland](https://hyprland.org) (see [Requirements](#requirements)).
 
@@ -68,7 +68,7 @@ here is what you want, welcome.
 
 Since October 2026 morgan doesn't use GTK. Every surface (bar, control center, notifications,
 launcher, system menu, OSD, lock screen) is drawn by morgan itself, with
-[vello](https://github.com/linebender/vello) on the GPU. That's what lets animations run on
+[vello_gpu](https://github.com/linebender/vello) on the GPU. That's what lets animations run on
 a thread of their own, so a busy moment never makes a panel stutter, and lets every panel
 measure what it holds. What changed is in the [changelog](CHANGELOG.md).
 

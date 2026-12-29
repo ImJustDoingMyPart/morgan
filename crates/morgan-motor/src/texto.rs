@@ -1,4 +1,4 @@
-//! Texto con parley, dibujado con vello. El pincel de cada tramo es un rol de la paleta (un
+//! Texto con parley, dibujado con vello_gpu. El pincel de cada tramo es un rol de la paleta (un
 //! número), no un color: el color se resuelve al dibujar y puede animarse sin rearmar nada.
 
 use std::sync::LazyLock;

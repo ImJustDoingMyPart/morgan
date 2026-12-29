@@ -1,4 +1,4 @@
-//! El fondo es estático: se desenfoca una vez, en CPU, al arrancar. vello no tiene blur de
+//! El fondo es estático: se desenfoca una vez, en CPU, al arrancar. vello_gpu no tiene blur de
 //! imagen, y no hace falta: el mismo resultado sale de achicar la imagen, desenfocarla chica
 //! y dejar que la GPU la agrande con filtro bilineal (desenfocada no se nota).
 //!

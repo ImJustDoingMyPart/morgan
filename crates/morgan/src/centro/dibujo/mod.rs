@@ -1,4 +1,4 @@
-//! El centro en una `Scene` de vello: lo que se ve (lo manda el hilo de GTK, `vista.rs`) y lo
+//! El centro en una `Scene` del motor: lo que se ve (lo manda el hilo de GTK, `vista.rs`) y lo
 //! que es solo de la vista (qué lista está abierta, el foco, lo escrito, un arrastre). Cada
 //! cuadro se rearma la hoja entera como una lista de trazos (`armar.rs`, `avisos.rs`) con los
 //! textos guardados (`rotulos.rs`); responder al puntero y al teclado está en `toque.rs`.

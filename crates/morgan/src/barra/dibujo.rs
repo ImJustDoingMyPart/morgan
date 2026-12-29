@@ -1,4 +1,4 @@
-//! La barra en una `Scene` de vello. Las medidas y los colores son los de la versión con GTK
+//! La barra en una `Scene` del motor. Las medidas y los colores son los de la versión con GTK
 //! (`.barra` en `estilo.css` hasta 0.1.1):
 //!
 //! - 28 px de alto; a la izquierda los workspaces (10 px del borde, cada uno con 3 px de relleno

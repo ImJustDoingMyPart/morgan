@@ -5,20 +5,15 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-[features]
-# Dibujar con vello_gpu en vez de vello, mientras conviven.
-vello-gpu = ["dep:vello_gpu", "dep:glifo"]
-
 [dependencies]
 wayland-client.workspace = true
 wayland-backend = { workspace = true, features = ["client_system"] }
-vello = "0.11"
 # Las dos juntas y clavadas: son 0.x, y la versión que sigue ya cambia la API y el desenfoque.
-vello_gpu = { version = "=0.5.0", default-features = false, features = ["wgpu_default", "text", "blurred_rounded_rect"], optional = true }
-glifo = { version = "=0.6.0", default-features = false, optional = true }
+vello_gpu = { version = "=0.5.0", default-features = false, features = ["wgpu_default", "text", "blurred_rounded_rect"] }
+glifo = { version = "=0.6.0", default-features = false }
 wgpu = "30"
 parley = "0.12"
-# Ya venía con parley y vello: se nombra para medir la tinta de un glifo.
+# Ya venía con parley: se nombra para medir la tinta de un glifo y sacar los emoji de su fuente.
 skrifa = "0.44"
 png = "0.18"
 futures-lite.workspace = true

@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Un shell de escritorio para [Umbriel](https://github.com/noctalia-dev/umbriel), escrito en Rust y dibujado por su propio motor (vello sobre wgpu):
+Un shell de escritorio para [Umbriel](https://github.com/noctalia-dev/umbriel), escrito en Rust y dibujado por su propio motor (vello_gpu sobre wgpu):
 barra, centro de control, notificaciones, launcher, OSD, pantalla de bloqueo e idle, en un
 solo proceso y con un mismo aspecto. También corre en [Hyprland](https://hyprland.org) (ver [Requisitos](#requisitos)).
 
@@ -70,7 +70,7 @@ lo que ves acá es lo que querés, bienvenido.
 
 Desde octubre de 2026 morgan no usa GTK. Cada superficie (barra, centro de control,
 notificaciones, launcher, menú de sistema, OSD, pantalla de bloqueo) la dibuja morgan mismo,
-con [vello](https://github.com/linebender/vello) en la GPU. Eso es lo que deja que las
+con [vello_gpu](https://github.com/linebender/vello) en la GPU. Eso es lo que deja que las
 animaciones corran en un hilo propio, para que un momento de trabajo nunca trabe un panel, y
 que cada panel mida lo que tiene adentro. Qué cambió está en el
 [registro de cambios](CHANGELOG.es.md).

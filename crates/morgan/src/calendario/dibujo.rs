@@ -1,4 +1,4 @@
-//! El calendario en una `Scene` de vello: su estado (el mes a la vista, el día elegido, el
+//! El calendario en una `Scene` del motor: su estado (el mes a la vista, el día elegido, el
 //! clima y los eventos), dónde cae cada cosa y el dibujo. Las medidas son las de la versión con
 //! GTK (`.calendario` y `.control-center` en `estilo.css` hasta 0.1.1):
 //!

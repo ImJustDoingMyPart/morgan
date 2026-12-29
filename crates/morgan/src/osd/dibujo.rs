@@ -1,4 +1,4 @@
-//! Un aviso en una `Scene` de vello. Las medidas y los colores son los de la versión con GTK
+//! Un aviso en una `Scene` del motor. Las medidas y los colores son los de la versión con GTK
 //! (la hoja `.osd` de `estilo.css` hasta 0.1.1), medidos en el anidado:
 //!
 //! - la ventana mide `ANCHO` × `ALTO`; la tarjeta deja 10 px por lado para el brillo del borde

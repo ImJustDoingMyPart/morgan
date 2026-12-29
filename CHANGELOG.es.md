@@ -4,6 +4,8 @@
 
 ## Sin publicar
 
+morgan usa menos memoria. En reposo pasa de 198 a 22 MB de memoria de video y de 95 a 79 MB de RAM (medido con una salida de 2560×1440 y una RX 6700 XT). El dibujo pasó de vello a vello_gpu, del mismo proyecto.
+
 Clickear una notificación ahora te lleva a la ventana de la que vino. Si la app no llega sola, morgan enfoca la ventana del programa que la mandó (la terminal, en el caso de un script), y abre la app si no tiene ninguna. Las apps que atienden el click ya pueden traer su ventana al frente, porque morgan les pasa el permiso de activación. Desde el centro de control, el click además lo cierra.
 
 Corregido: en las pantallas de bloqueo y de inicio de sesión, una fecha larga se salía de la tarjeta del reloj. Ahora va un tamaño más chica.

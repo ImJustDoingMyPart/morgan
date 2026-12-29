@@ -1,6 +1,6 @@
 //! La pantalla: superficies de `ext-session-lock` (una por salida), el teclado, el puntero, el
 //! verificador (por su hilo), logind (por el suyo) y el estado; el de render (`pintor.rs`)
-//! dibuja con vello y anima solo, así que una traba del principal no congela la animación.
+//! dibuja con vello_gpu y anima solo, así que una traba del principal no congela la animación.
 //!
 //! La usan los dos binarios: `morgan-lock` con PAM, logind y el xray de Hyprland, y
 //! `morgan-greet` con greetd, dentro de su propio Hyprland, donde bloquear es la forma de

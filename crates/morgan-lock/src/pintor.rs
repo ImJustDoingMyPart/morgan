@@ -1,4 +1,4 @@
-//! El hilo de render. Es dueño de wgpu, de vello y de las superficies de wgpu; recibe del
+//! El hilo de render. Es dueño de wgpu, del `Dibujante` y de las superficies de wgpu; recibe del
 //! principal las superficies y los `Cambio`s, y anima solo, a ritmo de pantalla: si el
 //! principal se traba (PAM, logind, un sleep a propósito), la onda no se entera.
 //!

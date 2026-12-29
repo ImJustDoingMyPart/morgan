@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+morgan uses less memory. At rest it goes from 198 to 22 MB of video memory and from 95 to 79 MB of RAM (measured on a 2560×1440 output with an RX 6700 XT). Drawing moved from vello to vello_gpu, from the same project.
+
 Clicking a notification now takes you to the window it came from. If the app does not get there on its own, morgan focuses the window of the program that sent it (the terminal, for a script), and opens the app if it has no window. Apps that handle the click can now bring their window to the front, because morgan passes them the activation token. Clicking in the control center also closes it.
 
 Fixed: on the lock and login screens, a long date ran past the clock card. It is now one size smaller.

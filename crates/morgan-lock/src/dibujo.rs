@@ -1,4 +1,4 @@
-//! Una salida entera en una `Scene` de vello: el fondo y, encima, las tarjetas (`tarjetas.rs`)
+//! Una salida entera en una `Scene` del motor: el fondo y, encima, las tarjetas (`tarjetas.rs`)
 //! con la presencia de la salida del puntero.
 
 use morgan_motor::Scene;
@@ -34,7 +34,7 @@ impl Rotulos {
     }
 }
 
-/// El fondo ya desenfocado, como lo quiere vello.
+/// El fondo ya desenfocado, como lo quiere el motor.
 pub struct Fondo {
     pub imagen: ImageData,
     pub achicada: f64,

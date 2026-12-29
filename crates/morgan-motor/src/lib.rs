@@ -1,31 +1,18 @@
-//! El motor de dibujo de morgan, sin toolkit: wgpu y vello para pintar, parley para el texto.
+//! El motor de dibujo de morgan, sin toolkit: wgpu y vello_gpu para pintar, parley para el texto.
 //! Lo comparten las superficies que ya dejaron GTK (`PLAN.md`, "Motor propio").
 
 pub mod color;
 pub mod curva;
-#[cfg(feature = "vello-gpu")]
 pub mod dibujante;
-#[cfg(not(feature = "vello-gpu"))]
-#[path = "dibujante_vello.rs"]
-pub mod dibujante;
-#[cfg(feature = "vello-gpu")]
 mod emoji;
-#[cfg(feature = "vello-gpu")]
 pub mod escena;
 pub mod forma;
 pub mod gpu;
 pub mod texto;
 
-#[cfg(feature = "vello-gpu")]
 pub use escena::Scene;
-#[cfg(feature = "vello-gpu")]
 pub(crate) use glifo::Glyph;
 pub use parley;
-#[cfg(not(feature = "vello-gpu"))]
-pub(crate) use vello::Glyph;
-#[cfg(not(feature = "vello-gpu"))]
-pub use vello::{Scene, kurbo, peniko};
-#[cfg(feature = "vello-gpu")]
 pub use vello_gpu::{kurbo, peniko};
 pub use wgpu;
 
@@ -72,10 +59,7 @@ mod pruebas {
             if std::fs::read_to_string(&toml)
                 .unwrap()
                 .lines()
-                .any(|l| {
-                    // La feature que se reenvía al motor no es una dependencia.
-                    l.starts_with("vello") && l != r#"vello-gpu = ["morgan-motor/vello-gpu"]"#
-                })
+                .any(|l| l.starts_with("vello"))
             {
                 malos.push(toml.display().to_string());
             }
