@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+vello-gpu = ["morgan-motor/vello-gpu"]
+
 [dependencies]
 smithay-client-toolkit = { workspace = true, features = ["xkbcommon"] }
 wayland-client.workspace = true

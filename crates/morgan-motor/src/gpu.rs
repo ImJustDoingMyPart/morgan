@@ -1,23 +1,18 @@
 //! La GPU y lo que cada superficie de Wayland necesita para presentar con ella.
 //!
-//! vello escribe colores sin premultiplicar en una textura propia (el lienzo); se pasan a la
-//! superficie con una mezcla `ALPHA_BLENDING` sobre transparente, que los premultiplica (la
-//! superficie es `PreMultiplied`, para que lo transparente deje ver lo de atrás).
-//!
-//! Un cuadro sin imágenes, texto ni degradados le cuesta a vello 0.11 todas las imágenes que tenía
-//! guardadas: tira el atlas, pero sigue creyendo que están, y salen transparentes hasta que se
-//! vuelvan a subir (linebender/vello#1948, abierto). [`con_imagen`] evita que exista ese cuadro.
+//! El [`Dibujante`] pinta en una textura propia (el lienzo) y de ahí se copia a la superficie,
+//! con la mezcla que pida el motor para que quede premultiplicado (la superficie es
+//! `PreMultiplied`, para que lo transparente deje ver lo de atrás).
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard};
 
-use crate::kurbo::Affine;
-use crate::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use crate::Scene;
+use crate::dibujante::{Dibujante, MEZCLA, USO};
 use crate::wgpu::rwh::{
     DisplayHandle, HandleError, HasDisplayHandle, RawDisplayHandle, RawWindowHandle,
     WaylandDisplayHandle, WaylandWindowHandle,
 };
 use crate::wgpu::{self, util::TextureBlitter};
-use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Proxy};
 
@@ -50,38 +45,10 @@ pub struct Gpu {
     pub adaptador: wgpu::Adapter,
     pub device: wgpu::Device,
     pub cola: wgpu::Queue,
-    pub vello: Renderer,
+    pub dibujante: Dibujante,
     envios: Arc<Envios>,
     /// Por formato de superficie (casi siempre uno solo).
     copiar: Vec<(wgpu::TextureFormat, Arc<TextureBlitter>)>,
-    /// Lo que se le suma a una escena sin nada que vello resuelva aparte; ver [`con_imagen`].
-    invisible: Scene,
-    con_invisible: Scene,
-}
-
-/// Una escena que no pierde el atlas de vello: la misma, más un píxel transparente si no tenía
-/// nada que resolver aparte (imágenes, texto, degradados). Sin copiar nada en el caso común.
-fn con_imagen<'a>(escena: &'a Scene, invisible: &Scene, copia: &'a mut Scene) -> &'a Scene {
-    if !escena.encoding().resources.patches.is_empty() {
-        return escena;
-    }
-    copia.reset();
-    copia.append(escena, None);
-    copia.append(invisible, None);
-    copia
-}
-
-fn pixel_invisible() -> Scene {
-    let mut s = Scene::new();
-    let pixel = ImageData {
-        data: Blob::from(vec![0u8; 4]),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width: 1,
-        height: 1,
-    };
-    s.draw_image(&ImageBrush::new(pixel), Affine::IDENTITY);
-    s
 }
 
 /// El display de libwayland, para wgpu (el backend GL lo necesita al crear la instancia).
@@ -146,25 +113,16 @@ impl Gpu {
             }))
             .expect("no se pudo abrir la GPU");
         device.on_uncaptured_error(std::sync::Arc::new(move |e| eprintln!("{quien}: gpu: {e}")));
-        let vello = Renderer::new(
-            &device,
-            RendererOptions {
-                antialiasing_support: AaSupport::area_only(),
-                ..Default::default()
-            },
-        )
-        .expect("vello");
+        let dibujante = Dibujante::nuevo(&device, &cola);
         Some(Gpu {
             quien,
             instancia,
             adaptador,
             device,
             cola,
-            vello,
+            dibujante,
             envios: Arc::default(),
             copiar: Vec::new(),
-            invisible: pixel_invisible(),
-            con_invisible: Scene::new(),
         })
     }
 
@@ -185,12 +143,12 @@ impl Gpu {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | uso,
+            usage: USO | uso,
             view_formats: &[],
         })
     }
 
-    /// Una textura donde vello puede escribir y desde donde se puede copiar o leer.
+    /// Una textura donde el motor puede dibujar y desde donde se puede copiar o leer.
     pub fn textura(&self, w: u32, h: u32, uso: wgpu::TextureUsages) -> wgpu::Texture {
         Gpu::textura_de(&self.device, w, h, uso)
     }
@@ -202,7 +160,7 @@ impl Gpu {
         }
         let b = Arc::new(
             wgpu::util::TextureBlitterBuilder::new(&self.device, formato)
-                .blend_state(wgpu::BlendState::ALPHA_BLENDING)
+                .blend_state(MEZCLA)
                 .build(),
         );
         self.copiar.push((formato, b.clone()));
@@ -234,7 +192,10 @@ impl Gpu {
                 let mut enc = self.device.create_command_encoder(&Default::default());
                 limpiar(&mut enc, &destino, wgpu::Color { r, g, b, a });
                 copiar.copy(&self.device, &mut enc, &vista, &destino);
-                self.cola.submit([enc.finish()]);
+                {
+                    let _envio = self.envios.enviar();
+                    self.cola.submit([enc.finish()]);
+                }
                 leer(&self.device, &self.cola, &tex, w, h)
             })
             .collect()
@@ -245,36 +206,26 @@ impl Gpu {
         &mut self,
         escena: &Scene,
         vista: &wgpu::TextureView,
-        (w, h): (u32, u32),
+        tam: (u32, u32),
         fondo: crate::peniko::Color,
     ) -> bool {
-        let params = RenderParams {
-            base_color: fondo,
-            width: w,
-            height: h,
-            antialiasing_method: AaConfig::Area,
-        };
-        let escena = con_imagen(escena, &self.invisible, &mut self.con_invisible);
         let _envio = self.envios.enviar();
-        match self
-            .vello
-            .render_to_texture(&self.device, &self.cola, escena, vista, &params)
-        {
+        match self.dibujante.dibujar(escena, vista, tam, fondo) {
             Ok(()) => true,
             Err(e) => {
-                eprintln!("{}: vello: {e}", self.quien);
+                eprintln!("{}: dibujar: {e}", self.quien);
                 false
             }
         }
     }
 }
 
-/// Una sola GPU y un solo motor de vello para todos los hilos de un proceso. La instancia se
+/// Una sola GPU y un solo [`Dibujante`] para todos los hilos de un proceso. La instancia se
 /// abre sin display (cada superficie pasa el de su conexión; wgpu rechaza una superficie cuyo
 /// display no sea el de la instancia) y solo con Vulkan: con GL una superficie de otra conexión
 /// no es segura, y ahí cada hilo abre la suya.
 ///
-/// El candado se toma para armar una superficie y para dibujar con vello. Nada que pueda
+/// El candado se toma para armar una superficie y para dibujar. Nada que pueda
 /// esperar al compositor (pedir la textura, presentar, configurar) va con él tomado.
 #[derive(Clone)]
 pub struct GpuCompartida(Arc<Mutex<Gpu>>);
@@ -400,7 +351,7 @@ impl Lienzo {
         self.dibujar(gpu, escena, tam) && self.mostrar(antes)
     }
 
-    /// Como [`Lienzo::presentar`], con la GPU compartida tomada solo mientras dibuja vello.
+    /// Como [`Lienzo::presentar`], con la GPU compartida tomada solo mientras dibuja.
     pub fn presentar_compartida(
         &mut self,
         gpu: &GpuCompartida,
@@ -555,39 +506,8 @@ pub fn leer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kurbo::Rect;
+    use crate::kurbo::{Affine, Rect};
     use crate::peniko::{Color, Fill};
-
-    fn resuelve(s: &Scene) -> bool {
-        !s.encoding().resources.patches.is_empty()
-    }
-
-    #[test]
-    fn ninguna_escena_llega_a_vello_sin_algo_que_resolver() {
-        let invisible = pixel_invisible();
-        let mut copia = Scene::new();
-        assert!(resuelve(&invisible));
-
-        // Vacía, como la banda de ventanas en su primer cuadro.
-        let vacia = Scene::new();
-        assert!(resuelve(con_imagen(&vacia, &invisible, &mut copia)));
-
-        // Solo formas lisas: conserva lo suyo y suma el píxel.
-        let mut lisa = Scene::new();
-        lisa.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::WHITE,
-            None,
-            &Rect::new(0.0, 0.0, 9.0, 9.0),
-        );
-        let con = con_imagen(&lisa, &invisible, &mut copia);
-        assert!(resuelve(con));
-        assert_eq!(
-            con.encoding().n_paths,
-            lisa.encoding().n_paths + invisible.encoding().n_paths
-        );
-    }
 
     /// Lo que deja `gpu` al dibujar un cuadrado de `color` en una textura de 64 px.
     fn pintado(gpu: &GpuCompartida, color: Color) -> Vec<u8> {
@@ -607,6 +527,26 @@ mod tests {
             (tex, g.device.clone(), g.cola.clone())
         };
         leer(&device, &cola, &tex, 64, 64).expect("leer")
+    }
+
+    /// El ancho de las sombras es el que siempre tuvo morgan: en vello 0.11 y en vello_gpu 0.5 el
+    /// desenfoque de un borde recto es el de un sigma √2 veces más chico que el pedido (la mitad
+    /// en el borde y 7,9 % a un sigma). vello_gpu 0.6 lo corrige: ahí hay que dividir por √2.
+    /// Y está corrido medio píxel hacia abajo a la derecha: por eso se mira en el centro.
+    #[test]
+    fn la_sombra_conserva_su_ancho() {
+        let mut gpu = Gpu::sin_display("prueba");
+        let mut s = Scene::new();
+        let r = Rect::new(-200.0, -200.0, 32.0, 264.0);
+        s.draw_blurred_rounded_rect(Affine::IDENTITY, r, Color::WHITE, 0.0, 8.0);
+        let tex = gpu.textura(64, 64, wgpu::TextureUsages::COPY_SRC);
+        let vista = tex.create_view(&Default::default());
+        assert!(gpu.dibujar(&s, &vista, (64, 64), Color::TRANSPARENT));
+        let px = leer(&gpu.device, &gpu.cola, &tex, 64, 64).expect("leer");
+        for (x, esperado) in [(24, 0.921), (32, 0.5), (40, 0.079)] {
+            let hay = f32::from(px[(32 * 64 + x) * 4 + 3]) / 255.0;
+            assert!((hay - esperado).abs() < 0.01, "en {x}: {hay}");
+        }
     }
 
     #[test]
@@ -639,13 +579,5 @@ mod tests {
         .join();
         assert!(caido.is_err());
         pintado(&gpu, Color::WHITE);
-    }
-
-    #[test]
-    fn una_escena_con_imagen_pasa_sin_copiarse() {
-        let invisible = pixel_invisible();
-        let mut copia = Scene::new();
-        let con = con_imagen(&invisible, &invisible, &mut copia);
-        assert!(std::ptr::eq(con, &invisible));
     }
 }
