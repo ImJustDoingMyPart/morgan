@@ -13,7 +13,7 @@ use morgan_ipc::{AccionInterruptor, AccionSuperficie, Request};
 use morgan_motor::color::Paleta;
 use morgan_motor::curva::Revelado;
 use morgan_motor::forma::Borde;
-use morgan_motor::gpu::{Gpu, Lienzo};
+use morgan_motor::gpu::{GpuCompartida, Lienzo};
 use morgan_motor::parley::Layout;
 use morgan_motor::texto::Textos;
 use morgan_motor::vello::Scene;
@@ -233,7 +233,7 @@ struct Hilo {
     puntero: Option<wl_pointer::WlPointer>,
     forma: Option<WpCursorShapeDeviceV1>,
     teclado: Option<wl_keyboard::WlKeyboard>,
-    gpu: Gpu,
+    gpu: GpuCompartida,
     textos: Textos,
     escena: Scene,
     paleta: Paleta,
@@ -279,7 +279,7 @@ fn correr(
         })
         .map_err(|e| e.to_string())?;
     let mut h = Hilo {
-        gpu: Gpu::con_display("morgan", &conn),
+        gpu: GpuCompartida::abrir("morgan", &conn),
         conn,
         qh: qh.clone(),
         bucle: bucle.handle(),
@@ -541,7 +541,7 @@ impl Hilo {
             .pintar(&mut self.escena, b.lamina.tam, f64::from(escala));
             let wl = b.capa.wl_surface().clone();
             b.lamina
-                .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+                .presentar(&self.gpu, &self.escena, &wl, &self.qh);
             // Lo que andaba pide un cuadro más: si la transición termina entre dos cuadros, el
             // último dibujado quedaba casi al final (la bandeja plegada con 1 px a la vista, que
             // dejaba asomar su raya y corría la flecha encima de ella).
@@ -561,7 +561,7 @@ impl Hilo {
             }
             let wl = g.popup.wl_surface().clone();
             g.lamina
-                .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+                .presentar(&self.gpu, &self.escena, &wl, &self.qh);
         }
 
         if let Some(c) = &mut self.calendario {
@@ -601,7 +601,7 @@ impl Hilo {
                     .pintar(&mut self.escena, f64::from(escala));
                     let wl = c.capa.wl_surface().clone();
                     c.lamina
-                        .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+                        .presentar(&self.gpu, &self.escena, &wl, &self.qh);
                 }
             }
         }
@@ -1146,7 +1146,7 @@ impl LayerShellHandler for Hilo {
         }
         if lamina.lienzo.is_none() {
             // SAFETY: el lienzo se suelta antes que la capa (orden de los campos).
-            lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, wl) };
+            lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, wl) };
         }
         lamina.sucio = true;
         self.objetivos();
@@ -1167,7 +1167,7 @@ impl PopupHandler for Hilo {
         if g.lamina.lienzo.is_none() {
             // SAFETY: el lienzo se suelta antes que el popup (orden de los campos de Globo).
             g.lamina.lienzo =
-                unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, popup.wl_surface()) };
+                unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, popup.wl_surface()) };
         }
         g.lamina.sucio = true;
     }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use morgan_motor::color::Paleta;
 use morgan_motor::curva::{Revelado, Transicion};
 use morgan_motor::forma::Borde;
-use morgan_motor::gpu::{Gpu, Lienzo};
+use morgan_motor::gpu::{GpuCompartida, Lienzo};
 use morgan_motor::texto::Textos;
 use morgan_motor::vello::Scene;
 use morgan_motor::vello::peniko::ImageData;
@@ -242,7 +242,7 @@ struct Hilo {
     puntero: Option<wl_pointer::WlPointer>,
     cursor: Option<CursorShapeManager>,
     forma: Option<WpCursorShapeDeviceV1>,
-    gpu: Gpu,
+    gpu: GpuCompartida,
     textos: Textos,
     escena: Scene,
     paleta: Paleta,
@@ -284,7 +284,7 @@ fn correr(
         })
         .map_err(|e| e.to_string())?;
     let mut h = Hilo {
-        gpu: Gpu::con_display("morgan", &conn),
+        gpu: GpuCompartida::abrir("morgan", &conn),
         conn,
         qh: qh.clone(),
         bucle: bucle.handle(),
@@ -1082,7 +1082,7 @@ impl LayerShellHandler for Hilo {
             }
             if g.lamina.lienzo.is_none() {
                 // SAFETY: la lámina se suelta antes que la capa (orden de los campos de Globo).
-                g.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, wl) };
+                g.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, wl) };
             }
             g.lamina.sucio = true;
             return;
@@ -1096,7 +1096,7 @@ impl LayerShellHandler for Hilo {
         }
         if v.lamina.lienzo.is_none() {
             // SAFETY: la lámina se suelta antes que la capa (orden de los campos de Ventana).
-            v.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, wl) };
+            v.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, wl) };
         }
         self.disponer(i);
     }

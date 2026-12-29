@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use morgan_motor::color::Paleta;
 use morgan_motor::forma::Borde;
-use morgan_motor::gpu::{Gpu, Lienzo};
+use morgan_motor::gpu::{GpuCompartida, Lienzo};
 use morgan_motor::vello::Scene;
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, Region};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
@@ -314,7 +314,7 @@ struct Hilo {
     /// Para pasar una tecla a la que es sin modificadores: el mapa y la distribución en uso.
     keymap: Option<xkbcommon::xkb::Keymap>,
     layout: u32,
-    gpu: Gpu,
+    gpu: GpuCompartida,
     escena: Scene,
     ui: Ui,
     panel: Option<Panel>,
@@ -387,7 +387,7 @@ fn correr(
         })
         .map_err(|e| e.to_string())?;
     let mut h = Hilo {
-        gpu: Gpu::con_display("morgan", &conn),
+        gpu: GpuCompartida::abrir("morgan", &conn),
         conn,
         qh: qh.clone(),
         bucle: bucle.handle(),
@@ -1314,7 +1314,7 @@ impl Hilo {
                 .pintar(&mut self.escena, f64::from(escala), f64::from(bajada));
             let wl = p.capa.wl_surface().clone();
             p.lamina
-                .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+                .presentar(&self.gpu, &self.escena, &wl, &self.qh);
             self.programar_parpadeo(ahora);
         }
         let _ = self.conn.flush();
@@ -1348,7 +1348,7 @@ impl Hilo {
         ui.pintar(&mut self.escena, f64::from(escala), f64::from(bajada));
         let wl = l.capa.wl_surface().clone();
         l.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
         self.programar_parpadeo(ahora);
     }
 
@@ -1371,7 +1371,7 @@ impl Hilo {
         ui.pintar(&mut self.escena, f64::from(escala), f64::from(bajada));
         let wl = a.capa.wl_surface().clone();
         a.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
         self.programar_parpadeo(ahora);
     }
 
@@ -1394,7 +1394,7 @@ impl Hilo {
         ui.pintar(&mut self.escena, f64::from(escala), f64::from(bajada));
         let wl = c.capa.wl_surface().clone();
         c.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
     }
 
     /// Baja desde su borde de abajo al abrir, como el launcher.
@@ -1416,7 +1416,7 @@ impl Hilo {
         ui.pintar(&mut self.escena, f64::from(escala), f64::from(bajada));
         let wl = c.capa.wl_surface().clone();
         c.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
         self.programar_parpadeo(ahora);
     }
 
@@ -1433,7 +1433,7 @@ impl Hilo {
         ui.pintar(&mut self.escena, f64::from(escala));
         let wl = f.capa.wl_surface().clone();
         f.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
     }
 
     /// Se abre y se pliega desde su línea del medio (`dibujo/ventanas.rs`), mientras Hyprland
@@ -1454,7 +1454,7 @@ impl Hilo {
         ui.pintar(&mut self.escena, f64::from(escala));
         let wl = v.capa.wl_surface().clone();
         v.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
     }
 
     fn puntero_ventanas(&mut self, e: &PointerEvent) {
@@ -1729,7 +1729,7 @@ impl Hilo {
         m.ui.pintar(&mut self.escena, f64::from(escala), bajada);
         let wl = m.capa.wl_surface().clone();
         m.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
     }
 
     /// Los toasts bajan desde su borde de abajo al aparecer la columna (`bajada.rs`); solo
@@ -1768,7 +1768,7 @@ impl Hilo {
             wl.set_input_region(Some(r.wl_region()));
         }
         t.lamina
-            .presentar(&mut self.gpu, &self.escena, &wl, &self.qh);
+            .presentar(&self.gpu, &self.escena, &wl, &self.qh);
         if let Some(e) = encima {
             self.avisar(Evento::Toast(e));
         }
@@ -2165,7 +2165,7 @@ impl LayerShellHandler for Hilo {
             }
             if l.lamina.lienzo.is_none() {
                 // SAFETY: el lienzo se suelta antes que la capa (orden de los campos de LauncherSup).
-                l.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, wl) };
+                l.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, wl) };
             }
             l.lamina.sucio = true;
             return;
@@ -2176,7 +2176,7 @@ impl LayerShellHandler for Hilo {
             }
             if t.lamina.lienzo.is_none() {
                 // SAFETY: el lienzo se suelta antes que la capa (orden de los campos de ToastsSup).
-                t.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, wl) };
+                t.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, wl) };
             }
             t.lamina.sucio = true;
             return;
@@ -2187,7 +2187,7 @@ impl LayerShellHandler for Hilo {
             }
             if m.lamina.lienzo.is_none() {
                 // SAFETY: el lienzo se suelta antes que la capa (orden de los campos de MenuSup).
-                m.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, wl) };
+                m.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, wl) };
             }
             m.lamina.sucio = true;
             return;
@@ -2200,7 +2200,7 @@ impl LayerShellHandler for Hilo {
         }
         if p.lamina.lienzo.is_none() {
             // SAFETY: el lienzo se suelta antes que la capa (orden de los campos de Panel).
-            p.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu, &self.conn, wl) };
+            p.lamina.lienzo = unsafe { Lienzo::nuevo(&mut self.gpu.tomar(), &self.conn, wl) };
         }
         p.lamina.sucio = true;
     }

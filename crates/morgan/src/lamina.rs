@@ -1,7 +1,7 @@
 //! Lo de wgpu y el ritmo de cuadros de una superficie dibujada con el motor propio: la comparten
 //! los hilos de la barra y del centro.
 
-use morgan_motor::gpu::{Gpu, Lienzo};
+use morgan_motor::gpu::{GpuCompartida, Lienzo};
 use morgan_motor::vello::Scene;
 use smithay_client_toolkit::compositor::FrameCallbackData;
 use wayland_client::protocol::{wl_callback, wl_surface};
@@ -43,7 +43,7 @@ impl Lamina {
     /// Dibuja `escena` en `wl` si hay lienzo y el compositor quiere otro cuadro.
     pub fn presentar<D>(
         &mut self,
-        gpu: &mut Gpu,
+        gpu: &GpuCompartida,
         escena: &Scene,
         wl: &wl_surface::WlSurface,
         qh: &QueueHandle<D>,
@@ -54,19 +54,52 @@ impl Lamina {
             return;
         };
         // El pedido del próximo cuadro va antes del commit que hace `present`.
-        if lienzo.presentar(gpu, wl, escena, self.tam, self.escala, || {
+        if lienzo.presentar_compartida(gpu, wl, escena, self.tam, self.escala, || {
             wl.frame(qh, FrameCallbackData(wl.clone()));
         }) {
             self.esperando = true;
             self.sucio = false;
             if *CUADROS {
                 let hilo = std::thread::current();
-                eprintln!("morgan: cuadro {} {}", hilo.name().unwrap_or("?"), ahora_us());
+                eprintln!(
+                    "morgan: cuadro {} {}",
+                    hilo.name().unwrap_or("?"),
+                    ahora_us()
+                );
             }
         }
     }
 
     pub fn lista(&self) -> bool {
         self.lienzo.is_some() && !self.esperando
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use std::path::Path;
+
+    fn con_gpu_propia(carpeta: &Path, malos: &mut Vec<String>) {
+        for entrada in std::fs::read_dir(carpeta).unwrap() {
+            let p = entrada.unwrap().path();
+            if p.is_dir() {
+                con_gpu_propia(&p, malos);
+            } else if std::fs::read_to_string(&p)
+                .is_ok_and(|t| t.contains(concat!("Gpu::", "con_display")))
+            {
+                malos.push(p.display().to_string());
+            }
+        }
+    }
+
+    /// Cada GPU de más son cientos de MB de video: los hilos usan `GpuCompartida::abrir`.
+    #[test]
+    fn ningun_hilo_abre_su_propia_gpu() {
+        let mut malos = Vec::new();
+        con_gpu_propia(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut malos,
+        );
+        assert!(malos.is_empty(), "abren una GPU propia: {malos:?}");
     }
 }

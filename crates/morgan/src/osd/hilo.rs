@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use morgan_motor::color::Paleta;
 use morgan_motor::forma::Borde;
-use morgan_motor::gpu::{Gpu, Lienzo};
+use morgan_motor::gpu::{GpuCompartida, Lienzo};
 use morgan_motor::texto::Textos;
 use morgan_motor::vello::Scene;
 use smithay_client_toolkit::compositor::{
@@ -81,7 +81,7 @@ struct Hilo {
     compositor: CompositorState,
     capas: LayerShell,
     salidas: OutputState,
-    gpu: Gpu,
+    gpu: GpuCompartida,
     textos: Textos,
     escena: Scene,
     paleta: Paleta,
@@ -115,7 +115,7 @@ fn correr(
         })
         .map_err(|e| e.to_string())?;
     let mut h = Hilo {
-        gpu: Gpu::con_display("morgan", &conn),
+        gpu: GpuCompartida::abrir("morgan", &conn),
         conn,
         qh: qh.clone(),
         bucle: bucle.handle(),
@@ -269,7 +269,7 @@ impl Hilo {
             let wl = v.capa.wl_surface();
             let qh = &self.qh;
             // El pedido del próximo cuadro va antes del commit que hace `present`.
-            if lienzo.presentar(&mut self.gpu, wl, &self.escena, v.tam, v.escala, || {
+            if lienzo.presentar_compartida(&self.gpu, wl, &self.escena, v.tam, v.escala, || {
                 wl.frame(qh, FrameCallbackData(wl.clone()));
             }) {
                 v.esperando = true;
@@ -315,7 +315,7 @@ impl LayerShellHandler for Hilo {
         }
         if v.lienzo.is_none() {
             // SAFETY: el lienzo se suelta antes que la capa (orden de los campos de Ventana).
-            v.lienzo = unsafe { Lienzo::nuevo(gpu, conn, v.capa.wl_surface()) };
+            v.lienzo = unsafe { Lienzo::nuevo(&mut gpu.tomar(), conn, v.capa.wl_surface()) };
         }
         v.sucio = true;
     }
