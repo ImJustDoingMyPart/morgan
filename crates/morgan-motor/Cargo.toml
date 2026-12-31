@@ -9,7 +9,7 @@ license.workspace = true
 wayland-client.workspace = true
 wayland-backend = { workspace = true, features = ["client_system"] }
 # Las dos juntas y clavadas: son 0.x, y la versión que sigue ya cambia la API y el desenfoque.
-vello_gpu = { version = "=0.5.0", default-features = false, features = ["wgpu_default", "text", "blurred_rounded_rect"] }
+vello_gpu = { version = "=0.5.0", default-features = false, features = ["wgpu_default", "text", "blurred_rounded_rect", "gradient_sweep"] }
 glifo = { version = "=0.6.0", default-features = false }
 wgpu = "30"
 parley = "0.12"

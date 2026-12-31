@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · **Español**
 
+## Sin publicar
+
+Corregido: en la 0.5.0, los emoji de las fuentes COLRv1 salían en blanco. Vuelven a verse en color.
+
 ## 0.5.0 · 2026-12-31
 
 El bloqueo muestra los próximos dos eventos de la agenda con su título. Si preferís que solo diga cuándo son, se desmarca «Títulos de la agenda» en los ajustes. El reproductor suma la carátula y los botones de anterior y siguiente, y cuando algo frena la suspensión la tarjeta de estado dice qué es.

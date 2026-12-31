@@ -6,9 +6,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use skrifa::color::ColorGlyphFormat;
-use skrifa::raw::TableProvider;
-use skrifa::{FontRef, GlyphId, MetadataProvider};
+use skrifa::{FontRef, MetadataProvider};
 use vello_gpu::{ImageSource, PaintType, TextureId, TextureRegion};
 
 use crate::Scene;
@@ -199,23 +197,10 @@ impl Dibujante {
     }
 
     fn glifos(&mut self, t: &Tirada) {
-        // Los de color con degradados (COLRv1) pueden traer uno cónico, que sin la feature
-        // `gradient_sweep` es un pánico: quedan en blanco.
         let datos = FontRef::from_index(t.fuente.data.data(), t.fuente.index).ok();
-        let de_color = datos
-            .as_ref()
-            .filter(|f| f.colr().is_ok())
-            .map(|f| f.color_glyphs());
         let de_bits = datos.as_ref().filter(|f| !f.bitmap_strikes().is_empty());
         let mut letras = Vec::with_capacity(t.glifos.len());
         for g in &t.glifos {
-            let color = de_color.as_ref().is_some_and(|c| {
-                c.get_with_format(GlyphId::new(g.id), ColorGlyphFormat::ColrV1)
-                    .is_some()
-            });
-            if color {
-                continue;
-            }
             match de_bits.and_then(|f| self.emojis.de(f, t, g)) {
                 Some((img, tr)) => self.dibujar_imagen(&ImageBrush::new(img), tr),
                 None => letras.push(*g),
@@ -361,9 +346,10 @@ fn subir(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Glyph;
     use crate::forma;
     use crate::gpu::{Gpu, leer};
-    use crate::peniko::Fill;
+    use crate::peniko::{Fill, FontData, Gradient};
 
     const LADO: u32 = 64;
 
@@ -548,5 +534,62 @@ mod tests {
         let r = Rect::new(0.0, 0.0, 64.0, 64.0);
         s.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &r);
         assert_eq!(en(&pintar(&mut gpu, &s), 32, 32), [255; 4]);
+    }
+
+    /// Todos los glifos de color de una fuente COLRv1, uno por cuadro: ninguno puede ser un
+    /// pánico. La fuente no viaja en el repo:
+    /// `MORGAN_FUENTE_COLRV1=Noto-COLRv1.ttf cargo test -p morgan-motor colrv1 -- --ignored`
+    #[test]
+    #[ignore = "necesita una fuente COLRv1"]
+    fn los_emoji_colrv1_se_dibujan_en_color() {
+        use skrifa::color::ColorGlyphFormat;
+        let ruta = std::env::var("MORGAN_FUENTE_COLRV1").expect("MORGAN_FUENTE_COLRV1");
+        let datos = std::fs::read(ruta).expect("leer la fuente");
+        let fuente = FontData::new(Blob::from(datos), 0);
+        let f = FontRef::from_index(fuente.data.data(), 0).expect("fuente");
+        let colores = f.color_glyphs();
+        let mapa = f.charmap();
+        let mut gpu = Gpu::sin_display("prueba");
+        let (mut total, mut en_color) = (0, 0);
+        for (_, id) in mapa.mappings() {
+            if colores
+                .get_with_format(id, ColorGlyphFormat::ColrV1)
+                .is_none()
+            {
+                continue;
+            }
+            total += 1;
+            let mut s = Scene::new();
+            let glifo = Glyph {
+                id: id.to_u32(),
+                x: 4.0,
+                y: 52.0,
+            };
+            s.draw_glyphs(&fuente)
+                .font_size(48.0)
+                .brush(Color::BLACK)
+                .draw(Fill::NonZero, std::iter::once(glifo));
+            let px = pintar(&mut gpu, &s);
+            let color = |p: &[u8; 4]| p[3] > 0 && (p[0] != p[1] || p[1] != p[2]);
+            en_color += usize::from(px.iter().any(color));
+        }
+        println!("{en_color} de {total} con color");
+        // Los que faltan son grises de verdad (flechas, signos, teclas).
+        assert!(total > 1000 && en_color * 10 > total * 8);
+    }
+
+    /// Lo usan algunos emoji COLRv1; sin la feature `gradient_sweep` es un pánico.
+    #[test]
+    fn un_degradado_conico_se_dibuja() {
+        let mut gpu = Gpu::sin_display("prueba");
+        let conico = Gradient::new_sweep((32.0, 32.0), 0.0, std::f32::consts::TAU)
+            .with_stops([Color::from_rgb8(255, 0, 0), Color::from_rgb8(0, 0, 255)]);
+        let mut s = Scene::new();
+        let todo = Rect::new(0.0, 0.0, 64.0, 64.0);
+        s.fill(Fill::NonZero, Affine::IDENTITY, &conico, None, &todo);
+        let px = pintar(&mut gpu, &s);
+        // El ángulo cero apunta a la derecha y gira hacia abajo.
+        let (antes, despues) = (en(&px, 60, 36), en(&px, 60, 28));
+        assert!(antes[0] > 200 && despues[2] > 200);
     }
 }

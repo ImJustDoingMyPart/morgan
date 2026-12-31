@@ -2,6 +2,10 @@
 
 **English** · [Español](CHANGELOG.es.md)
 
+## Unreleased
+
+Fixed: emoji from COLRv1 fonts showed up blank in 0.5.0. They are drawn in color again.
+
 ## 0.5.0 · 2026-12-31
 
 The lock screen shows the next two calendar events with their titles. To show only when they are, untick "Calendar titles" in the settings. The player gains the cover art and previous and next buttons, and when something is holding off suspend, the status card says what it is.
