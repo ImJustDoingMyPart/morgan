@@ -2,7 +2,11 @@
 
 **English** · [Español](CHANGELOG.es.md)
 
-## Unreleased
+## 0.5.0 · 2026-12-31
+
+The lock screen shows the next two calendar events with their titles. To show only when they are, untick "Calendar titles" in the settings. The player gains the cover art and previous and next buttons, and when something is holding off suspend, the status card says what it is.
+
+In the launcher, Enter goes to the window of an app that is already open and Shift+Enter opens another one. Open apps are marked with a dot.
 
 morgan uses less memory. At rest it goes from 198 to 22 MB of video memory and from 95 to 79 MB of RAM (measured on a 2560×1440 output with an RX 6700 XT). Drawing moved from vello to vello_gpu, from the same project.
 

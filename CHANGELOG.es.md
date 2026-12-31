@@ -2,7 +2,11 @@
 
 [English](CHANGELOG.md) · **Español**
 
-## Sin publicar
+## 0.5.0 · 2026-12-31
+
+El bloqueo muestra los próximos dos eventos de la agenda con su título. Si preferís que solo diga cuándo son, se desmarca «Títulos de la agenda» en los ajustes. El reproductor suma la carátula y los botones de anterior y siguiente, y cuando algo frena la suspensión la tarjeta de estado dice qué es.
+
+En el launcher, Enter va a la ventana de una app que ya está abierta y Shift+Enter abre otra. Las apps abiertas llevan un punto.
 
 morgan usa menos memoria. En reposo pasa de 198 a 22 MB de memoria de video y de 95 a 79 MB de RAM (medido con una salida de 2560×1440 y una RX 6700 XT). El dibujo pasó de vello a vello_gpu, del mismo proyecto.
 
