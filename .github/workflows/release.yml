@@ -27,7 +27,8 @@ jobs:
       - name: Dependencias
         # libpipewire y clang: el crate pipewire (bindgen) de la pantalla compartida.
         # noto-fonts: los tests del motor miden texto, y el contenedor no trae ninguna fuente.
-        run: pacman -Syu --noconfirm --needed git rust glib2 wayland libxkbcommon fontconfig noto-fonts libpulse libpipewire clang pam hyprland-protocols github-cli
+        # vulkan-swrast: los tests del motor dibujan, y el contenedor no tiene placa de video.
+        run: pacman -Syu --noconfirm --needed git rust glib2 wayland libxkbcommon fontconfig noto-fonts libpulse libpipewire clang pam hyprland-protocols github-cli vulkan-icd-loader vulkan-swrast
 
       - uses: actions/checkout@v4
         with:
