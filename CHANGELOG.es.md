@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) · **Español**
 
-## Sin publicar
+## 0.5.1 · 2026-12-31
 
 Corregido: en la 0.5.0, los emoji de las fuentes COLRv1 salían en blanco. Vuelven a verse en color.
 

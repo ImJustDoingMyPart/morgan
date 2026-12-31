@@ -2,7 +2,7 @@
 
 **English** · [Español](CHANGELOG.es.md)
 
-## Unreleased
+## 0.5.1 · 2026-12-31
 
 Fixed: emoji from COLRv1 fonts showed up blank in 0.5.0. They are drawn in color again.
 
